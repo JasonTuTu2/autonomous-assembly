@@ -1,0 +1,20 @@
+<mujoco model="SO-101 follower">
+  <include file="so101_new_calib.xml"/>
+  <option timestep="0.001" integrator="implicitfast"/>
+  <visual>
+    <global azimuth="125" elevation="-22"/>
+    <headlight ambient=".4 .4 .4" diffuse=".55 .55 .55"/>
+  </visual>
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1=".15 .24 .34" rgb2=".04 .07 .11" width="256" height="1536"/>
+    <texture name="grid" type="2d" builtin="checker" mark="edge" rgb1=".22 .29 .35" rgb2=".24 .31 .37" markrgb=".38 .47 .54" width="256" height="256"/>
+    <material name="bench" texture="grid" texuniform="true" texrepeat="10 10"/>
+  </asset>
+  <worldbody>
+    <light pos=".3 -.45 1" dir="0 .35 -1"/>
+    <geom name="table" type="box" pos=".15 0 -.02" size=".6 .45 .02" material="bench"/>
+    <!-- Approximate fixed pedestal, excluding the rotating shoulder. -->
+    <geom name="pedestal" type="box" pos=".015 0 .007" size=".043 .035 .007" group="3"/>
+  </worldbody>
+</mujoco>
+

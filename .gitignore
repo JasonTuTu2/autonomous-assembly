@@ -1,0 +1,8 @@
+.venv/
+.upstream/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+MUJOCO_LOG.TXT
+.env
+.vscode/

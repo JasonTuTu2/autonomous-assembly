@@ -1,0 +1,15 @@
+colorama==0.4.6
+glfw==2.11.1
+iniconfig==2.3.1
+mujoco==4.2.0
+mujoco-core==4.2.0
+mujoco-studio==4.2.0
+mujoco-studio-wasm==4.2.0
+numpy==2.5.5
+packaging==26.4
+pluggy==1.7.0
+Pygments==2.21.0
+PyOpenGL==4.0.0
+pytest==9.2.0
+scipy==1.18.1
+websockets==17.4
