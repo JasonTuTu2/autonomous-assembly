@@ -1,0 +1,68 @@
+"""Check structural plans in a separate physics scene before offering a handoff."""
+from time import perf_counter
+
+from planning.sequence import dependencies, plan
+from planning.structure import Target
+from simulation.editor import Editor, SAVE
+from simulation.target import extract
+
+TARGET_FILE = SAVE.with_name("phase3.json")
+
+
+class StabilityCheck:
+    """Grow one isolated trial. Rebuild from scratch when DFS changes branches."""
+    def __init__(self):
+        self.trial = Editor()
+        self.prefix = ()
+
+    def __call__(self, prefix):
+        if self.prefix != prefix[:-1]:
+            self.trial.reset()
+            self.prefix = ()
+        try:
+            for brick in prefix[len(self.prefix):]:
+                self.trial.add()
+                self.trial.move(brick.x, brick.y, brick.yaw//90)
+                self.trial.release()
+                # Require the new brick and every earlier brick to remain seated.
+                snapshot = extract(self.trial)
+                self.prefix += (brick,)
+                if snapshot.target != Target(self.prefix):
+                    raise ValueError("Settled geometry changed")
+        except ValueError as exc:
+            self.trial.reset()
+            self.prefix = ()
+            return f"Placement {len(prefix)} failed its stability check. {exc}"
+        return None
+
+
+def structural_plan(target):
+    start = perf_counter()
+    graph = dependencies(target)
+    result = plan(target, StabilityCheck())
+    elapsed = perf_counter()-start
+    ids = {b: i for i, b in enumerate(result.order, 1)}
+    print(f"Structural plan in {elapsed:.2f} s ({result.tried} checks, {result.rejected} rejected)")
+    for b in result.order:
+        support = ", ".join(f"#{ids[s]} ({n} studs)" for s, n in graph[b].items())
+        print(f"  #{ids[b]}  x={b.x}  y={b.y}  layer={b.layer}  yaw={b.yaw}  "
+              f"supported by {support or 'plate'}")
+    return result
+
+
+def from_editor(editor, execute=False, path=TARGET_FILE):
+    snapshot = extract(editor)
+    if execute:
+        from robotics.assembly import SUPPLY
+        if len(snapshot.target.bricks) > len(SUPPLY):
+            raise ValueError(f"Robot has {len(SUPPLY)} supply bricks. Use 5 for a structural plan.")
+        if any(not b.fits(4) for b in snapshot.target.bricks):
+            raise ValueError("Robot requires the central 8x8 studs. Use 5 to preview.")
+    result = structural_plan(snapshot.target)
+    if execute:
+        return result.instructions()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(snapshot.target.dumps(), encoding="utf8")
+    temp.replace(path)
+    editor.message = f"{len(result.order)} steps | {path.name} saved | See terminal for order"

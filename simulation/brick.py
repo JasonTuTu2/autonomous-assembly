@@ -8,8 +8,9 @@ from math import cos, pi, sin, tan
 
 import numpy as np
 
-PITCH = .008
-LENGTH, WIDTH, HEIGHT = .0318, .0158, .0096
+from planning.structure import HEIGHT, PITCH
+
+LENGTH, WIDTH = .0318, .0158
 STUD_RADIUS, STUD_HEIGHT = .0024, .0016
 MASS = .00232
 STUD_XY = np.array([(x, y) for x in (-1.5, -.5, .5, 1.5)

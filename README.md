@@ -10,6 +10,25 @@ Read the [decision log](docs/learning/decisions.md) for trade-offs and the
 [development journal](docs/learning/journal.md) for failures and fixes.
 Finish with the [interview questions](docs/learning/interview.md).
 
+## Phase 3 · Plan from the finished target
+
+    .\.venv\Scripts\python.exe main.py --editor
+
+Build a target or press **=** to load your Phase 2 save. **5** previews a
+structural order in the terminal and exports the unordered target to
+`builds/phase3.json`. **4** independently plans the current target and
+opens the robot scene. Press **P** to start motion. The original **.**
+shortcut still replays your manual order.
+
+To recheck the exported target without opening a window, run
+
+    .\.venv\Scripts\python.exe main.py --plan
+
+Structural checks cover up to five bricks. Robot execution still uses three
+supply positions and the central 8×8 studs. The planner checks support and
+settling. Robot clearance and reachability can still fail during execution.
+See [Phase 3 progress](docs/phase3.md).
+
 ## Build with the SO-101
 
     .\.venv\Scripts\python.exe main.py --assembly stack
@@ -36,7 +55,9 @@ bricks and uses the central 8×8 studs. It follows your placement order.
 | 8 / 9 | Cycle selection / lift selected brick for editing |
 | Delete / 0 | Remove selected brick / reset workspace |
 | - / = | Save to builds/target.json / load that file |
-| . | Leave editor and pass the order to the robot |
+| 5 | Preview a structural plan and export the unordered target |
+| 4 | Open the robot scene with the planner's order |
+| . | Open the robot scene with the manual order |
 
 The cursor keeps the last rotation. Save before leaving the editor to keep the design.
 See [Phase 2 results and limitations](docs/phase2.md).

@@ -9,7 +9,8 @@ from robotics.kinematics import Kinematics
 from robotics.motion import straight
 from simulation.brick import HEIGHT, PITCH, add_brick
 from simulation.connections import Connections, add_welds
-from simulation.editor import add_plate, cells
+from simulation.editor import add_plate
+from planning.structure import cells, yaw_matrix
 from simulation.environment import SCENE, Simulation
 
 DEST = np.array([.21, -.06])
@@ -128,6 +129,22 @@ class Assembly:
         if touched != self.fingers:
             raise RuntimeError("Lost grip")
 
+    def support_shift(self, index):
+        """Lateral shift of the mating surface due to measured support rotation."""
+        x, y, layer, yaw = self.instructions[index]
+        shifts = []
+        for j, (sx, sy, sl, angle) in enumerate(self.instructions[:index]):
+            if sl != layer-1 or not cells(x, y, yaw//90) & cells(sx, sy, angle//90):
+                continue
+            actual = self.sim.data.body(self.names[j]).xmat.reshape(3, 3)
+            offset = np.array([(x-sx)*PITCH, (y-sy)*PITCH, HEIGHT])
+            shifts.append((actual @ yaw_matrix(angle).T @ offset - offset)[:2])
+        if not shifts:
+            return np.zeros(2)
+        shift = np.mean(shifts, axis=0)
+        # Ignore movement below the 0.1 mm IK accuracy threshold.
+        return shift if np.linalg.norm(shift) > .0001 else np.zeros(2)
+
     def verify(self, count):
         errors, angles = [], []
         for i, (x, y, level, yaw) in enumerate(self.instructions[:count]):
@@ -191,6 +208,7 @@ class Assembly:
             yield from self.line("align", destination, PICK+height+.005)
             self.check_grip()
             part = self.sim.data.body(self.names[i])
+            target += self.support_shift(i)
             # Correct the actual slip, then infer the descent from the brick bottom.
             destination = destination + target - part.xpos[:2]
             yield from self.line("correct", destination, PICK+height+.005, .012)

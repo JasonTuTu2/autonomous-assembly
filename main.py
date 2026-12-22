@@ -1,4 +1,4 @@
-"""Run the manual workbench, block transfer or brick contact lab."""
+"""Build, plan and simulate LEGO structures with the SO-101."""
 import argparse
 from queue import SimpleQueue
 from time import perf_counter, sleep
@@ -51,8 +51,19 @@ def main():
     modes.add_argument("--block", action="store_true", help="Run a free block transfer")
     modes.add_argument("--bricks", action="store_true", help="Inspect and test two free bricks")
     modes.add_argument("--editor", action="store_true", help="Build a manual LEGO target")
+    modes.add_argument("--plan", nargs="?", const="builds/phase3.json", metavar="FILE",
+                       help="Check an unordered Phase 3 target without opening the viewer")
     modes.add_argument("--assembly", choices=SEQUENCES, help="Run supplied LEGO instructions")
     args = parser.parse_args()
+    if args.plan is not None:
+        from pathlib import Path
+        from planning.structure import Target
+        from simulation.planning import structural_plan
+        try:
+            structural_plan(Target.loads(Path(args.plan).read_text(encoding="utf8")))
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        return
     assembly = None
     if args.editor:
         from simulation.editor import run_editor

@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 import mujoco
 import numpy as np
 
+from planning.structure import cells
 from simulation.brick import HEIGHT, PITCH, STUD_HEIGHT, add_brick, numbers
 from simulation.connections import Connections, add_welds
 
@@ -41,11 +42,6 @@ def make_model():
         add_brick(world, name, (i*.05, 0, -.10))
     add_welds(root, ("plate", *NAMES))
     return mujoco.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"))
-
-
-def cells(x, y, turn):
-    w, h = (1, 2) if turn else (2, 1)
-    return {(i, j) for i in range(x-w, x+w) for j in range(y-h, y+h)}
 
 
 class Editor:
@@ -267,7 +263,7 @@ def run_editor():
     keys = SimpleQueue()
     help_text = ("6 Add   Arrows Move   7 Rotate   Enter Press   Space Drop\n"
                  "8 Select   9 Pick up   Del Remove   0 Reset   - Save   = Load\n"
-                 ". Run this placement order on the robot (1-3 bricks)")
+                 "5 Plan + export   4 Run planned order   . Run manual order")
     print(help_text, flush=True)
     with mujoco.viewer.launch_passive(editor.model, editor.data, key_callback=keys.put,
                                       show_left_ui=False, show_right_ui=False) as viewer:
@@ -283,6 +279,13 @@ def run_editor():
                 while not keys.empty():
                     try:
                         key = keys.get()
+                        if key in (ord("4"), ord("5")):
+                            from simulation.planning import from_editor
+                            viewer.opt.geomgroup[key-ord("0")] = 0
+                            instructions = from_editor(editor, execute=key == ord("4"))
+                            if instructions is not None:
+                                return instructions
+                            continue
                         if key == ord("."):
                             return editor.instructions()
                         command(editor, key)
