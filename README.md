@@ -2,6 +2,14 @@
 
 SO-101 follower • Native Windows, Python 3.12 and MuJoCo.
 
+## Learning guides
+
+Start with the [code walkthrough](docs/walkthrough.md) to follow a keypress
+or a brick placement. The [math guide](docs/math.md) works through the numbers.
+Read the [decision log](docs/decisions.md) for trade-offs and the
+[development journal](docs/journal.md) for failures and fixes.
+Finish with the [interview questions](docs/interview.md).
+
 ## Build with the SO-101
 
     .\.venv\Scripts\python.exe main.py --assembly stack
