@@ -57,5 +57,4 @@ pause/reset, six individual actuator responses and speed-dependent torque. Nativ
 smoke test exercised P, G and R through callbacks. Jaw reached 0.599997 rad after 1.008 s.
 These are unloaded checks. Full travel, grasp strength and hardware accuracy remain unverified.
 
-Next is 1.3, joint commands with smooth targets, completion checks and collision reporting.
-No LEGO manipulation or autonomous planning yet.
+See [Phase 1 results](phase1.md) for control, kinematics and loaded trials.
