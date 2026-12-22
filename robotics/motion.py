@@ -17,8 +17,11 @@ def check_path(model, path, stride=10):
 def straight(kinematics, start, xyz, dt, speed=.055):
     """Move a vertically oriented wrist along a line with eased endpoints."""
     origin = kinematics.forward(start[:5], np.eye(4))
-    if np.linalg.norm(origin[:3, :3] - np.eye(3)) > .004:
-        raise ValueError("Start with a vertical, zero-yaw gripper")
+    if np.linalg.norm(origin[:3, 2] - [0, 0, 1]) > .004:
+        raise ValueError("Start with a vertical gripper")
+    yaw = np.arctan2(origin[1, 0], origin[0, 0])
+    if abs(yaw) < 1e-6:
+        yaw = 0.
     p = origin[:3, 3]
     distance = np.linalg.norm(xyz - p)
     if not 0 < speed <= .12:
@@ -27,7 +30,7 @@ def straight(kinematics, start, xyz, dt, speed=.055):
     knots = np.linspace(0, 1, max(4, int(np.ceil(distance/.01))+1))
     angles = [start[:5]]
     for u in knots[1:]:
-        angles.append(kinematics.vertical(p + u*(xyz-p), angles[-1]))
+        angles.append(kinematics.vertical(p + u*(xyz-p), angles[-1], yaw=yaw))
     spline = CubicSpline(knots, angles)
     duration = max(.2, 1.875*distance/speed)
     for _ in range(6):

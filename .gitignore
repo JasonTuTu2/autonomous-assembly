@@ -7,3 +7,4 @@ MUJOCO_LOG.TXT
 .env
 .vscode/
 /work/
+/builds/

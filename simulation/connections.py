@@ -29,7 +29,7 @@ def add_welds(root, names):
                       solimp=".95 .99 .0001")
 
 
-def overlap(relative, rotation, settings):
+def overlap(relative, rotation, settings, studs=STUD_XY):
     """Count matching stud centres in the lower brick's local frame."""
     if abs(relative[2] - HEIGHT) > settings.seating:
         return 0
@@ -39,18 +39,20 @@ def overlap(relative, rotation, settings):
             or abs(yaw - round(yaw/quarter)*quarter) > settings.angle):
         return 0
     sockets = STUD_XY @ rotation[:2, :2].T + relative[:2]
-    distances = np.linalg.norm(sockets[:, None] - STUD_XY, axis=2)
+    distances = np.linalg.norm(sockets[:, None] - studs, axis=2)
     return int(np.count_nonzero(distances.min(axis=1) <= settings.alignment))
 
 
 class Connections:
-    def __init__(self, model, names, settings=Clutch()):
+    def __init__(self, model, names, settings=Clutch(), plates=None):
         self.model = model
         self.settings = settings
+        self.plates = plates or {}
         self.pairs = {model.equality(f"join_{a}_{b}").id:
                       (model.body(a).id, model.body(b).id)
                       for a, b in combinations(names, 2)}
         self.held = {}
+        self.pressure = {}
         self.timer = dict.fromkeys(self.pairs, 0.)
 
     def connected(self, a, b):
@@ -67,11 +69,11 @@ class Connections:
         """Call immediately after each mj_step, before recomputing contacts."""
         m, cfg = self.model, self.settings
         force = np.empty(6)
-        pressure = {}
-        for i, contact in enumerate(data.contact):
-            a, b = m.geom_bodyid[contact.geom]
-            if a == 0 or b == 0:
-                continue
+        self.pressure = pressure = {}
+        bodies = m.geom_bodyid[data.contact.geom]
+        for i in np.flatnonzero((bodies[:, 0] != 0) & (bodies[:, 1] != 0)):
+            a, b = bodies[i]
+            contact = data.contact[i]
             up = data.xmat[a].reshape(3, 3)[:, 2]
             if abs(contact.frame[:3] @ up) < .95:
                 continue
@@ -80,6 +82,9 @@ class Connections:
             pressure[pair] = pressure.get(pair, 0.) + force[0]
 
         for edge, (a, b) in self.pairs.items():
+            if not pressure and edge not in self.held:
+                self.timer[edge] = 0.
+                continue
             ra, rb = (data.xmat[i].reshape(3, 3) for i in (a, b))
             delta = data.xpos[b] - data.xpos[a]
             above = delta @ ra[:, 2] > 0
@@ -101,10 +106,14 @@ class Connections:
                     self.timer[edge] = 0.
                 continue
 
-            count = (overlap(ra.T @ delta, ra.T @ rb, cfg) if above else
-                     overlap(-rb.T @ delta, rb.T @ ra, cfg))
             pressed = pressure.get(frozenset((a, b)), 0.) >= cfg.press
-            if not count or not pressed or self.connected(a, b):
+            if not pressed or self.connected(a, b):
+                self.timer[edge] = 0.
+                continue
+            count = (overlap(ra.T @ delta, ra.T @ rb, cfg, self.plates.get(a, STUD_XY))
+                     if above else overlap(-rb.T @ delta, rb.T @ ra, cfg,
+                                           self.plates.get(b, STUD_XY)))
+            if not count:
                 self.timer[edge] = 0.
                 continue
             self.timer[edge] += m.opt.timestep

@@ -11,7 +11,8 @@ FREE_SPEED = np.deg2rad(60) / 0.238  # radians per second
 
 class Simulation:
     def __init__(self, scene=SCENE):
-        self.model = mujoco.MjModel.from_xml_path(str(scene))
+        self.model = (scene if isinstance(scene, mujoco.MjModel) else
+                      mujoco.MjModel.from_xml_path(str(scene)))
         self.data = mujoco.MjData(self.model)
         self.model.actuator_ctrlrange[:] = self.model.jnt_range[self.model.actuator_trnid[:, 0]]
         self.jaw_limit = STALL_TORQUE

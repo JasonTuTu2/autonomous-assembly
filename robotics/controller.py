@@ -49,6 +49,7 @@ class Controller:
                 (low <= path) & (path <= high)):
             raise ValueError("Invalid trajectory")
         check_path(self.collision_model, path)
+        self.goal = path[-1].copy()
         self.path = iter(path)
         self.deadline = self.sim.data.time + len(path)*self.dt + .75
         self.busy = True
@@ -62,11 +63,13 @@ class Controller:
         self.busy = False
         self.error = reason
 
-    def update(self):
+    def update(self, *, contact_check=None):
         if self.sim.paused or self.error:
             return
         d = self.sim.data
-        if any(frozenset(c.geom) not in self.allowed for c in d.contact):
+        unexpected = (contact_check() if contact_check is not None else
+                      any(frozenset(c.geom) not in self.allowed for c in d.contact))
+        if unexpected:
             self.stop("Unexpected contact")
             return
         if not self.busy:

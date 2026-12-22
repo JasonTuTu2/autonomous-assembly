@@ -78,5 +78,4 @@ lift and separation passed at 0.25, 0.5 and 1 ms. The Windows viewer exercised
 press, lift, pull and switching placements. Run the suite with
 `.\.venv\Scripts\python.exe -m pytest -q`.
 
-Next is 2.3, a manual construction workspace. The four reset cases are bench
-experiments. Robotic brick grasping and insertion remain untested.
+For manual construction and robotic insertion, see [Phase 2 results](phase2.md).

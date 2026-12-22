@@ -32,17 +32,34 @@ def test_rates():
         assert abs(np.diff(v, axis=0)).max() <= .004
 
 
+def test_rapid_jogs_from_pause():
+    from main import manual_command
+    sim = Simulation()
+    robot = Controller(sim)
+    assert sim.paused
+    for key in "6662":
+        manual_command(robot, ord(key))
+    assert not sim.paused
+    for _ in range(1200):
+        robot.update()
+        sim.step()
+    np.testing.assert_allclose(np.rad2deg(robot.positions[:2]), [-15, 5], atol=.2)
+
+
 def test_manual_jog_and_home():
     from main import manual_command
     sim = Simulation()
     robot = Controller(sim)
     sim.paused = False
-    for index, pair in enumerate(zip("12345", "ASDFJ")):
+    for key in "ASDFJ":
+        manual_command(robot, ord(key))
+        assert not robot.busy
+    for index, pair in enumerate(zip("12345", "67890")):
         for key, expected in zip(pair, [np.deg2rad(5), -np.deg2rad(5)]):
             manual_command(robot, ord(key))
             assert list(robot.path)[-1][index] == pytest.approx(expected)
             robot.stop()
-    for key, angle in [("1", np.deg2rad(5)), ("A", 0), ("G", 0), ("H", 0)]:
+    for key, angle in [("1", np.deg2rad(5)), ("6", 0), ("G", 0), ("H", 0)]:
         manual_command(robot, ord(key))
         for _ in range(1500):
             robot.update()

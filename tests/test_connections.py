@@ -88,3 +88,11 @@ def test_lab_controls(case, count):
         assert sum(lab.bench.connections.held.values()) == (0 if key == "8" else count)
         if key == "7" and count:
             assert peak > .005
+
+
+def test_unpressed_overhang_tips():
+    b = Bench(offset=.024)
+    advance(b, .30)
+    assert not b.connections.held
+    assert b.data.body("upper").xmat[8] < .95
+    assert b.data.qpos[9] < HEIGHT-.001

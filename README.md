@@ -2,6 +2,37 @@
 
 SO-101 follower • Native Windows, Python 3.12 and MuJoCo.
 
+## Build with the SO-101
+
+    .\.venv\Scripts\python.exe main.py --assembly stack
+
+Press **P** to run or pause, **R** to reset and **X** to stop.
+Replace `stack` with `single`, `rotated`, `step`, `tower` or `bridge`.
+These are supplied construction orders. A terminal message reports each stage.
+
+## Build your own target
+
+    .\.venv\Scripts\python.exe main.py --editor
+
+Try **6 → 7 → Enter**, then **6 → Enter** for a stack with both long axes along Y.
+Press **-** to save, then **.** to open the robot scene and **P** to run.
+The editor supports five bricks on 12×12 studs. The robot has three supply
+bricks and uses the central 8×8 studs. It follows your placement order.
+
+| Editor key | Action |
+|---|---|
+| 6 | Add a brick at the last cursor position |
+| Arrow keys | Move the held brick one stud |
+| 7 | Rotate by 90° |
+| Enter / Space | Press into place / drop freely |
+| 8 / 9 | Cycle selection / lift selected brick for editing |
+| Delete / 0 | Remove selected brick / reset workspace |
+| - / = | Save to builds/target.json / load that file |
+| . | Leave editor and pass the order to the robot |
+
+The cursor keeps the last rotation. Save before leaving the editor to keep the design.
+See [Phase 2 results and limitations](docs/phase2.md).
+
 ## Phase 2 brick contact lab
 
     .\.venv\Scripts\python.exe main.py --bricks
@@ -31,11 +62,14 @@ error. Press **R** then **P** to replay. Close the window to quit.
 | R | Reset and pause |
 | X | Cancel the move and hold measured angles. Reset to restart a trial |
 | 1 2 3 4 5 | Add 5° to pan, lift, elbow flex, wrist flex or wrist roll |
-| A S D F J | Subtract 5° from the corresponding joint |
+| 6 7 8 9 0 | Subtract 5° from pan, lift, elbow flex, wrist flex or wrist roll |
 | G | Toggle jaw between 0 and 0.6 rad |
 | H | Return all six targets to zero |
 
-Manual commands replace the previous command. Let each move settle first.
+Use the top number row. The pairs are 1/6, 2/7, 3/8, 4/9 and 5/0.
+Manual movement keys start physics even when paused. Repeated taps add up
+in 5° steps. Watch the measured angle and target in the viewer.
+Joint keys are disabled in the automatic block demo.
 The zero pose is a simulation reference, not a hardware homing procedure.
 
 ## Install and test
