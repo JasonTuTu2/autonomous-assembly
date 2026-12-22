@@ -1,6 +1,15 @@
 # Autonomous LEGO assembly
 
-Phase 1 • SO-101 follower, native Windows, Python 3.12 and MuJoCo.
+SO-101 follower • Native Windows, Python 3.12 and MuJoCo.
+
+## Phase 2 brick contact lab
+
+    .\.venv\Scripts\python.exe main.py --bricks
+
+Wait for the top brick to settle. Tap **6** to press, **7** to lift and
+**8** to pull apart. Wait for each motion to finish. **9** cycles through
+four placements and **0** resets the current one. The viewer runs in slow
+motion. See [brick physics and test results](docs/bricks.md).
 
 ## Watch the block transfer
 

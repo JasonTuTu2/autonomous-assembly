@@ -1,4 +1,4 @@
-"""Run the manual workbench or the Phase 1 block transfer."""
+"""Run the manual workbench, block transfer or brick contact lab."""
 import argparse
 from queue import SimpleQueue
 from time import perf_counter, sleep
@@ -28,8 +28,13 @@ def manual_command(robot, key):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--block", action="store_true", help="Run a free block transfer")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--block", action="store_true", help="Run a free block transfer")
+    modes.add_argument("--bricks", action="store_true", help="Inspect and test two free bricks")
     args = parser.parse_args()
+    if args.bricks:
+        from simulation.brick_lab import run_lab
+        return run_lab()
     trial = BlockTrial() if args.block else None
     sim = trial.sim if trial else Simulation()
     robot = trial.robot if trial else Controller(sim)
