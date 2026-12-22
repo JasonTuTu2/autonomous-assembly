@@ -1,31 +1,129 @@
-# Two code paths to follow
+# Follow the code from a keypress to a brick placement
 
-## Phase 1 · Press 6 in manual mode
+Read one experiment at a time. Each Python block is self-contained. From the repository root in PowerShell, start `.\.venv\Scripts\python.exe` and paste one block, including the blank lines after loops. Alternatively, run it as a temporary script in the repository root.
 
-1. [main.py](../../main.py) queues the key. `manual_command` subtracts 5°
-   from shoulder pan. Rapid taps accumulate against the pending goal.
-2. [Controller.move](../../robotics/controller.py) validates joint limits.
-   `trajectory` creates smooth targets. `start` checks the path for collisions.
-3. On each tick, `Controller.update` writes the next target to `ctrl`.
-   [Simulation.step](../../simulation/environment.py) limits torque and advances
-   physics. The measured angle lives in `qpos`.
+## 1. Watch the servo chase a moving command
 
-**Try it.** Press 6 three times quickly. Watch the target reach −15° while
-the measured angle catches up. [The regression test](../../tests/test_controller.py)
-also checks that tapping from pause starts motion.
+Open [main.py](../../main.py) at `manual_command`. A viewer callback puts a key in a queue. The main loop takes it out, restores any geometry visibility changed by the number key and requests a move. The queue keeps input handling separate from stepping the physics.
 
-## Phase 2 · Follow a brick from editor to robot
+Three values explain what you see on screen.
 
-1. [Editor.release](../../simulation/editor.py) drops a brick. Enter adds a
-   press. Space leaves gravity to act alone.
-2. [Connections.update](../../simulation/connections.py) checks alignment,
-   contact and pressure duration before activating a weld.
-3. The period key calls `Editor.instructions`. A saved row
-   `[1, 0, 90, 2]` becomes `(1, 0, 2, 90)` for the robot. Notice that
-   layer and rotation swap places. Placement order stays unchanged.
-4. [Assembly.run](../../robotics/assembly.py) yields after each physics step
-   so the viewer can pause between steps. After retraction, `verify`
-   checks every placed brick, including earlier layers.
+| Value | Meaning | Where it changes |
+|---|---|---|
+| `arm.goal` | Final requested angles | `Controller.start` accepts a path |
+| `sim.data.ctrl` | Current servo targets | `Controller.update` advances one sample |
+| `arm.positions` | Measured joint angles copied from `qpos` | MuJoCo integrates motion |
 
-**Try it.** Compare the [stack and bridge](../phase2.md) in the viewer.
-Find where `run` measures the supports before lowering the final brick.
+**Predict first.** If you tap 6 once, which value reaches −5° immediately?
+
+```python
+from main import manual_command
+from robotics.controller import Controller
+from simulation.environment import Simulation
+import numpy as np
+
+sim = Simulation()
+arm = Controller(sim)
+manual_command(arm, ord("6"))
+for tick in range(1, 601):
+    arm.update()
+    sim.step()
+    if tick in (50, 178, 355, 600):
+        angles = [arm.goal[0], sim.data.ctrl[0], arm.positions[0]]
+        print(tick, np.round(np.rad2deg(angles), 3), arm.busy)
+
+```
+
+| Tick | Goal | Current command | Measured | Busy |
+|---:|---:|---:|---:|---|
+| 50 | −5° | −0.112° | −0.088° | Yes |
+| 178 | −5° | −2.513° | −2.448° | Yes |
+| 355 | −5° | −5° | −5.003° | Yes |
+| 600 | −5° | −5° | −5° | No |
+
+At tick 355 the controller just issued its final target. On a later update it checks both speed and position. See [controller.py](../../robotics/controller.py) for the completion test and [environment.py](../../simulation/environment.py) for the torque limits.
+
+**Try it.** Call `manual_command` three times before the loop. While a move is pending the next tap uses `arm.goal`, so the requested angle accumulates even when physics has yet to advance.
+
+## 2. Find the point the inverse solver targets
+
+A pose includes position and orientation. [Kinematics.vertical](../../robotics/kinematics.py) solves for the gripper body origin. The default `forward` result includes one more transform to the named site `gripperframe`.
+
+```python
+import numpy as np
+from robotics.kinematics import Kinematics
+from simulation.environment import Simulation
+
+kin = Kinematics(Simulation().model)
+q = kin.vertical([.20, .04, .114], np.zeros(5))
+print(np.round(np.rad2deg(q), 2))
+for tool in (np.eye(4), None):
+    print(np.round(1000 * kin.forward(q, tool)[:3, 3], 2))
+
+```
+
+One solution in degrees was `[-14.00, -7.45, 34.52, 62.93, -11.21]`. The identity transform leaves the body origin at **(200, 40, 114) mm**. The site is at **(192.10, 39.78, 15.87) mm**. The joint angles never changed. If an IK check seems off by a whole finger length, check the reference frame before changing the solver.
+
+## 3. Observe a connection forming
+
+[Bench.step](../../simulation/brick_lab.py) applies external forces, advances physics, then calls [Connections.update](../../simulation/connections.py). Negative force presses down. This isolated experiment uses two free bricks.
+
+```python
+from simulation.brick_lab import Bench
+
+b = Bench()
+for label, steps, force in [("settle", 240, 0), ("brief", 4, -.18),
+                            ("rest", 100, 0), ("press", 100, -.18),
+                            ("lift", 100, .06)]:
+    for _ in range(steps):
+        b.step(upper=force)
+    print(label, sum(b.connections.held.values()), round(b.data.qpos[2]*1000, 2))
+
+```
+
+The last two columns show engaged studs and lower-brick height in millimetres. The brief pulse lasts 2 ms. It leaves zero studs connected. The longer press engages eight. After 50 ms of upward force on the upper brick, the lower brick has risen about **3.93 mm**. The index 2 refers to the first free body's Z coordinate in this bench only.
+
+## 4. Trace an editor build into the robot
+
+1. [Editor.release](../../simulation/editor.py) gives the brick back to physics. Enter adds a press. Space leaves the brick free.
+2. `layout` checks the live pose and connection before returning the saved representation. `instructions` converts `[1, 0, 90, 2]` to `(1, 0, 2, 90)`. Layer and yaw change places. Brick order stays the same.
+3. [Assembly.run](../../robotics/assembly.py) is a generator. Each call to `next` advances until the next `yield`, letting the viewer pause and resume the sequence.
+4. `line` uses [straight](../../robotics/motion.py) to interpolate Cartesian motion. `advance` monitors contacts during execution. `verify` rechecks every placed brick after the jaw retracts.
+
+## 5. Reproduce the force calculation
+
+This runs one full simulated placement. The code saves the pose when the contact reading reaches a new maximum. A separate state with zero velocity gives the gravity term. `mj_jac` asks how a point would move if it were rigidly attached to the gripper. This is an analysis assumption only. The simulated brick remains free to slip.
+
+```python
+import mujoco
+import numpy as np
+from robotics.assembly import Assembly
+
+trial = Assembly()
+sim = trial.sim
+m, d = sim.model, sim.data
+sim.paused = False
+peak = 0.
+for _ in trial.run():
+    if trial.peak_press > peak:
+        peak = trial.peak_press
+        q = d.qpos.copy()
+        measured = d.actuator_force[:5].copy()
+
+still = mujoco.MjData(m)
+still.qpos[:] = q
+mujoco.mj_forward(m, still)
+point = still.body("part0").xpos.copy()
+J = np.zeros((3, m.nv))
+mujoco.mj_jac(m, still, J, None, point, m.body("gripper").id)
+gravity = still.qfrc_bias[:5]
+reaction = peak * J[2, :5]
+print("N", round(peak, 3), "point mm", np.round(1000*point, 2))
+print("joint | Jz | gravity | reaction | static | actuator")
+for i in range(5):
+    print(m.joint(i).name, np.round([J[2,i], gravity[i], reaction[i],
+          gravity[i]-reaction[i], measured[i]], 4))
+
+```
+
+The first five columns of the Jacobian correspond to the arm joints. The jaw and free brick have separate coordinates. Compare the wrist and shoulder results with the [worked torque calculation](math.md). The difference between the estimate and actuator reading is the most useful part of this experiment.

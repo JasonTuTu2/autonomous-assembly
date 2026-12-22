@@ -1,33 +1,95 @@
-# Maths behind the arm
+# Maths behind the SO-101
 
-## Phase 1 · How does a joint angle move a point?
+Use metres, radians, seconds and newtons in the code. Convert to millimetres and degrees for display. The first worked example uses millimetres throughout.
 
-In [forward kinematics](../../robotics/kinematics.py), a link rotates a point
-in its local frame and translates it into the parent frame.
+## 1. Where is the gripper?
 
-$$p_{parent}=R p_{local}+t$$
+A coordinate only has meaning relative to a frame. Imagine a fingertip at (100, 0, 0) mm in the wrist frame. The wrist is rotated 90° about Z and its origin lies at (20, 0, 0) mm in the parent frame. Multiply the point by the rotation matrix, then add the translation.
 
-Take a point 100 mm along local X. A 90° turn about Z sends it to
-(0, 100, 0) mm. Add a translation of (20, 0, 0) mm and the result is
-(20, 100, 0) mm. Reversing the order gives (0, 120, 0) mm.
-The arm repeats this calculation along its chain using 4×4 transforms.
+$$
+p_{parent} =
+\begin{bmatrix}0&-1&0\\1&0&0\\0&0&1\end{bmatrix}
+\begin{bmatrix}100\\0\\0\end{bmatrix}
++\begin{bmatrix}20\\0\\0\end{bmatrix}
+=\begin{bmatrix}20\\100\\0\end{bmatrix}
+$$
 
-**Why does the inverse solver multiply angle error by 0.1?** A fingertip
-at radius r travels an arc of length rθ. At 0.1 m, an error of 0.002 rad
-corresponds to about 0.2 mm of travel. That gives the solver a length
-scale for comparing rotation with position error.
+Adding the translation first would give (0, 120, 0). That rotates the offset too. This is why matrix order matters.
 
-## Phase 2 · Can the arm press a brick?
+[Forward kinematics](../../robotics/kinematics.py) puts rotation and translation into a single 4×4 matrix. A point gets a fourth coordinate of 1 so that multiplication adds the translation. A direction gets 0 because changing the origin leaves a direction unchanged.
 
-For one joint, the moment of a force equals force times the perpendicular
-distance from the axis to the force's line of action, for a planar load.
+$$
+T=\begin{bmatrix}R&t\\0&1\end{bmatrix},
+\qquad T_{world,tool}=T_{world,base}\,T_{base,shoulder}\cdots T_{wrist,tool}
+$$
 
-$$|\tau|=F d_{\perp}$$
+The rightmost transform acts first. On our arm, the final transform alone can change the reported height by about 98 mm. Try the [two-frame experiment](walkthrough.md).
 
-The [bridge trial](../phase2.md) peaked at 3.62 N. **Suppose** the vertical
-load acts 0.20 m horizontally from a horizontal joint axis in the motion
-plane. Its contribution is 3.62 × 0.20 = **0.724 N·m**.
+## 2. How do we work backwards?
 
-That example leaves out gravity, acceleration and the other joints.
-Changing the pose changes each lever arm. Comparing 0.724 N·m with one
-servo's stall rating cannot establish whether the real arm can insert a brick.
+Let q be the five arm angles. The position Jacobian describes the effect of a small change in each angle. Its first column answers “How does the tool move if only shoulder pan changes?”
+
+$$
+\Delta p \approx J_p(q)\Delta q,\qquad
+(J_p)_{ij}=\frac{\partial p_i}{\partial q_j}
+$$
+
+Suppose one entry is −0.15 m/rad. Increasing that joint by 0.01 rad changes the corresponding position by about −1.5 mm, locally. For a large move the derivatives change, so we need to recalculate.
+
+`Kinematics.vertical` asks SciPy to minimize a vector containing three position errors and three rotation errors. The latter come from the rotation taking the target frame to the current frame. The solver estimates derivatives numerically and respects the joint bounds. Five adjustable angles cannot independently satisfy six arbitrary requirements.
+
+**Why multiply rotational error by 0.1?** A fingertip 0.1 m from an axis sweeps an arc of 0.1 × 0.002 = 0.0002 m for a 0.002 rad turn. This gives angle error a length scale. After optimization the code checks position and rotation separately, so one good score cannot hide a poor one.
+
+## 3. How long should a 5° move take?
+
+The [controller](../../robotics/controller.py) blends the start and end angles using normalized time u = t/T.
+
+$$
+s(u)=10u^3-15u^4+6u^5,\qquad q(t)=q_0+(q_1-q_0)s(u)
+$$
+
+Differentiating gives $s'(u)=30u^2(1-u)^2$. At either endpoint velocity and acceleration vanish. The peak slope is 1.875 at halfway. The peak absolute second derivative is about 5.774. If D is the largest requested joint displacement in radians, the two limits give
+
+$$
+T \geq \max\left(\frac{1.875D}{v_{max}},\sqrt{\frac{5.774D}{a_{max}}}\right).
+$$
+
+For 5° or 0.08727 rad, using 1 rad/s and 4 rad/s² gives about 0.164 s and 0.355 s. Acceleration sets the duration. At 1 ms per step the command takes 355 samples. The arm may still be settling when the last sample arrives.
+
+## 4. How much force does insertion require?
+
+There are two separate experiments.
+
+**Measure the brick pair.** Put the lower brick on a rigid support over a force gauge or load cell. Zero the reading with the fixture and lower brick in place. Use a guided vertical press, record force against insertion depth, and identify when the brick fully seats. Record the peak during insertion separately from the force applied against the hard stop afterwards. Repeat at a consistent speed for different overlaps and brick pairs. Report the spread and keep jammed trials separate. Pulling the bricks apart measures retention.
+
+**Estimate what the arm can supply.** For a single planar joint, the moment magnitude is force times perpendicular distance. A 3.62 N force at an assumed 0.20 m lever arm contributes 0.724 N·m. The [bridge trial](../phase2.md) supplied the force value. The lever arm here is illustrative. Each joint has its own axis and lever arm.
+
+### A calculation using the simulated arm
+
+For a small motion, work at the tool equals work at the joints for an ideal rigid linkage. Substituting the Jacobian expression gives
+
+$$
+F^T\Delta p = F^TJ_p\Delta q = (J_p^TF)^T\Delta q.
+$$
+
+The external force contributes joint torques $J_p^TF$. For a downward press the surface pushes **up** on the arm. If g is the torque needed to hold the unloaded arm still against gravity, the simplified static motor demand is
+
+$$
+\tau_{motor} \approx g-J_p^T F_{reaction}.
+$$
+
+In a replay of `single`, the peak monitored contact was 3.577 N. I approximated it as one upward load at the brick-bottom centre, rigidly carried by the gripper. The table uses the pose just after that step. Torque columns are in N·m.
+
+| Joint | Vertical derivative (m/rad) | Gravity hold | Reaction contribution | Estimated motor | Simulated actuator |
+|---|---:|---:|---:|---:|---:|
+| Shoulder lift | −0.1509 | −0.3845 | −0.5398 | +0.1553 | +0.1441 |
+| Elbow flex | −0.1268 | −0.3126 | −0.4537 | +0.1411 | +0.0584 |
+| Wrist flex | −0.0021 | −0.0024 | −0.0073 | +0.0050 | −0.1923 |
+
+For shoulder lift, −0.3845 − (−0.5398) = +0.1553. Gravity assists the press here. Blindly adding magnitudes would overestimate demand.
+
+**Why is the wrist estimate so far off?** The calculation collapses multiple contact forces into a single vertical force and omits contact moments, brick weight, motion and friction. The wrist discrepancy shows the approximation is incomplete. It does not tell us which omitted effect dominates. The [walkthrough](walkthrough.md) shows how to reproduce these values.
+
+To estimate a static limit, vary F and require every joint to stay inside its available torque range at that pose. Then repeat along the approach. The [6 V stall rating](../model.md) is a peak value, and actual sustained performance still needs measurement. The simulation's 0.08 N connection trigger and 4 N abort threshold are software settings. Neither answers how hard a real brick is to press.
+
+Further reading · [Modern Robotics, Statics of Open Chains](https://modernrobotics.northwestern.edu/nu-gm-book-resource/5-2-statics-of-open-chains/)

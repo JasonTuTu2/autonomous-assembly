@@ -1,29 +1,61 @@
 # Development journal
 
-## Phase 1 · The block tipped before the jaw closed
+These are selected debugging cases from Phases 1 and 2. Early readings describe development runs. The linked tests exercise the current implementation.
 
-The first transfer finished 2.89 mm from the target, inside the 3 mm
-acceptance limit. Watching the descent revealed that the fixed finger
-had already nudged the block. A 7 mm approach offset reduced the error
-to 0.22 mm in the default trial.
+## Phase 1
 
-A passing endpoint check can hide an approach problem.
-Follow the block through [the transfer test](../../tests/test_block.py).
+### A collision before the first command
 
-## Phase 2 · The contact solver did unnecessary work
+The arm started with four contacts even though nothing had moved. All four involved the rotating shoulder and the approximate pedestal I added because the upstream base lacked collision meshes.
 
-Two aligned bricks generated 320 resting contacts. The underside tube rims
-were touching the same flat surface as the walls. Raising only the collision
-rims by 0.08 mm left the walls carrying the load and reduced the count to 32.
-The [connection tests](../../tests/test_connections.py) exercise lift and
-separation at three timesteps.
+The important clue was the signed contact distance. About 28 mm of penetration at startup pointed to overlapping geometry. Tuning the motors would only change how forcefully the system reacted to that overlap.
 
-## Phase 2 · A successful press still led to a collision
+I reduced the collision box height from 44 mm to 14 mm. The shoulder cleared it and the initial contact count fell to zero. That leaves incomplete coverage of the real base. Keep that limitation in mind when planning low passes near the pedestal.
 
-Opening the jaw fully after insertion hit a neighbouring stud. The arm now
-opens to 0.09 rad, shifts sideways 1 mm to clear the fixed finger and retracts.
-The [assembly tests](../../tests/test_assembly.py) check the build after retraction.
+**Regression:** [test_follower_geometry](../../tests/test_simulation.py) checks that the initial pose has no contacts.
 
-The stack and tower each exceeded 1° of orientation error.
-Both passed the Phase 2 limit of 1.5°. Keep these cases when evaluating
-the tighter Phase 3 target.
+### A passing test hid a poor grasp
+
+The first ordinary-block transfer ended 2.89 mm from the target. The acceptance limit was 3 mm. Looking at the block during descent revealed the fixed finger had tipped it before the jaw closed.
+
+| Approach offset | What happened in the development run |
+|---|---|
+| 0 mm | The block shifted during descent. Final error was 2.89 mm. |
+| 4 mm | It still moved before closing. Final error fell to about 1.4 mm. |
+| 7 mm | It stayed level until closing. Final error fell to about 0.22 mm. |
+
+The useful observation was **when the block first moved**. If it shifts before closure, inspect approach geometry. If it slips after lift, inspect grip force, contact locations and acceleration. The 7 mm setting belongs to this block. The shorter LEGO brick later needed a different approach.
+
+**Try it.** Run `.\.venv\Scripts\python.exe -m pytest -q -s tests/test_block.py`. Compare the slow trial at 0.18 N·m with the weak-grip case at 0.14 N·m. A passing weak-grip test means the controller detected the expected failure.
+
+### The keys worked, but the arm appeared stationary
+
+Several letter keys also controlled MuJoCo visualizations. The replacement digits 0–5 could toggle geometry groups. A test that inspected joint angles alone missed the visibility issue.
+
+Two more problems remained. Physics started paused, and rapid taps replaced earlier targets before the arm had time to move. Manual commands now resume physics and accumulate against the pending goal. The overlay shows measured and requested angles. Three quick presses of 6 reached −15° in the viewer test.
+
+[Controller tests](../../tests/test_controller.py) check accumulated commands. Native viewer shortcuts still deserve a separate visual check after a viewer upgrade.
+
+## Phase 2
+
+### Too many contacts for two resting bricks
+
+The initial aligned pair generated 320 contacts. Each of the three hollow tubes used twelve collision segments, and the lower faces of those segments rested on flat supports. A large part of the work came from representing flat contact many times.
+
+Raising the collision rims by 0.08 mm left the outer walls carrying the resting load. Contact count fell to 32. That is a 90% reduction in contacts. We did not measure a corresponding speedup.
+
+A smaller count alone says little about correctness. The [connection tests](../../tests/test_connections.py) repeated pressing, lifting and separation at 0.25, 0.5 and 1 ms timesteps.
+
+### The top brick jammed
+
+The 1.5 N insertion cutoff stopped a single-brick experiment. After the development threshold changed to 4 N, a third-layer trial still hit the cutoff. At that point the bottom of the incoming brick was about 30.39 mm above the table. Its intended height was 28.8 mm. The 1.59 mm difference was close to one stud height.
+
+That suggested the brick was catching near the top of the studs. It was a diagnostic clue. The force reading alone could not identify the exact contact. I adjusted the final approach to account for measured support drift. The tower subsequently finished with a 3.58 N peak and 0.471 mm maximum position error.
+
+**Keep the failed case useful.** When insertion stalls, record height, tilt, horizontal offset and which surfaces touch before considering another force-limit change. The 4 N setting has no physical calibration.
+
+### The release caused the collision
+
+The first brick seated and connected, then the moving jaw hit a neighbouring stud while opening. The controller stopped during release. I limited opening to 0.09 rad and moved sideways 1 mm to clear the fixed jaw before retracting.
+
+[Assembly.verify](../../robotics/assembly.py) checks every placed brick after retraction. That catches an earlier layer disturbed by the latest move. The [stack and tower](../phase2.md) still exceed the proposed 1° orientation goal. Their current results are useful baselines for the next round of alignment work.

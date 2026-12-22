@@ -1,29 +1,57 @@
 # Engineering decisions
 
-## Phase 1 · What can the arm actually do?
+Each entry explains a choice, the cost we accepted and what evidence would justify changing it. For the exact parameters, see the [model audit](../model.md) and [brick notes](../bricks.md).
 
-**Keep the official follower geometry and tune the motors separately.**
-The upstream model permits 3.35 N·m. We modelled a 6 V operating point
-with about 1.62 N·m at stall and less torque at speed. Keeping the XML
-intact makes changes easy to audit. The trade-off is that opening the XML
-alone skips the Python limits. See the [model audit](../model.md).
+## Phase 1 · Making the arm believable
 
-**Restrict inverse kinematics to vertical grasps.** The jaw motor controls
-opening, leaving five joints to position and orient the wrist. Restricting
-the approach reduces the poses we need to solve. It also excludes useful
-side grasps. Even a vertical target can be unreachable.
+### 1. Preserve the follower model and apply motor limits in Python
 
-## Phase 2 · What makes a placement believable?
+The official geometry gives us the link frames, joint axes and original fingers we intend to build. That makes it a useful starting point. Its actuator settings are a separate question. The XML permits 3.35 N·m, while the chosen 6 V servo reference gives about 1.62 N·m at stall.
 
-**Separate appearance from contact geometry.** A solid box would block
-stud insertion. Hollow walls and segmented tubes leave room for studs.
-Small clearances improve solver stability but affect how easily parts fit.
-See [brick geometry](../bricks.md).
+[Simulation.step](../../simulation/environment.py) reduces available driving torque as speed rises. This lets the arm lag or stall when asked for too much. The original files stay easy to compare against upstream revisions.
 
-**Lock the measured pose after a press.** A conditional weld approximates
-clutch without simulating flexing plastic. Preserving the measured offset
-keeps small placement errors visible. Load thresholds need calibration.
+**Cost.** Opening the XML directly skips these limits. The speed curve is approximate, and the model omits heating and supply voltage sag. When hardware is available, compare loaded motion at several speeds and poses before tuning gains.
 
-**Correct slip before descent.** Reusing the planned wrist pose left over
-1 mm of error in one trial. Reading the carried brick and its supports
-improved alignment. Hardware will need a way to measure that drift.
+### 2. Ask for a task the five joints can perform
+
+The sixth motor closes the jaw. The other five must handle the wrist's position and orientation. A general tool pose has three position and three rotation components. Arbitrary combinations can exceed what this arm can reach.
+
+We start with vertical approaches and selected yaw angles. [The solver](../../robotics/kinematics.py) still checks all components of the requested pose. It tries several initial guesses and rejects excessive residual error. Relaxing every orientation constraint might reach more positions but could leave a fingertip pointed into the plate.
+
+**When to revisit.** If otherwise useful placements fail, test another grasp direction or supply location. Preserve the original acceptance checks so the comparison is meaningful.
+
+### 3. Check motion twice
+
+Before moving, [check_path](../../robotics/motion.py) samples the arm and workbench in separate simulation data. During execution the controller monitors actual contacts. A path can pass the first check and still strike a brick that was absent from the planning scene.
+
+A rule that stops on every collision would also block grasping. The assembly controller therefore distinguishes intentional finger contact from a collision with a neighbouring brick. Its permissions change as the brick leaves the table and enters free travel.
+
+**Cost.** Live detection happens after contact begins. If nearby structures frequently move, add them and the carried brick to predictive path checks. Increasing the sampling frequency alone cannot reveal geometry missing from the planning scene.
+
+## Phase 2 · Making a placement testable
+
+### 4. Give the brick two geometric descriptions
+
+A single solid collision box would fill the hollow underside. A detailed mesh can also lose cavities when represented by a convex hull. [The brick generator](../../simulation/brick.py) builds separate walls, studs and hollow tubes. Visual component volumes determine the approximate mass distribution. Collision pieces have zero added mass.
+
+This separation lets us change insertion clearance without changing inertia. It also creates a risk. A visually convincing fit may depend on the extra numerical clearance. Test aligned and deliberately misaligned pairs whenever those dimensions change.
+
+### 5. Preserve the measured fit when the joint engages
+
+We approximate retention with a breakable weld. It activates only after compatible geometry, sufficient depth and sustained contact pressure. The weld stores the relative transform observed at engagement. A brick seated 0.12 mm off centre should retain that small error. Moving it to the exact grid centre would hide the error from the next layer.
+
+[Connections.connected](../../simulation/connections.py) prevents redundant weld loops. In the robot bridge, both lower bricks already connect through the plate. Adding a second weld across the bridge could impose competing rigid constraints. Both support surfaces can still transmit contact forces.
+
+**Cost.** The set of active welds omits some physical interfaces. Use geometric overlap and contact measurements as well when investigating load sharing or deciding which bricks support a new layer.
+
+### 6. Measure the carried brick before committing to descent
+
+Transport introduced over 1 mm of horizontal error in a development run. The measured wrist position alone could not explain where the brick ended up between the fingers. [Assembly.run](../../robotics/assembly.py) measures the brick and supporting layers, corrects the approach, then checks alignment again.
+
+This works because MuJoCo supplies exact poses. Physical hardware will need a sensing or alignment strategy. A useful future experiment is to add known measurement noise and plot placement success against its magnitude.
+
+### 7. Use supplied orders while validating manipulation
+
+A failed tower could come from a poor sequence, a dropped brick or a collision during release. Fixing the sequence lets us reproduce the same manipulation failure. All [six demonstrations](../phase2.md) share one execution routine.
+
+Once a planner is introduced, retain these cases as controller regressions. Evaluate planning separately on unseen final structures where the builder's original order is withheld.
