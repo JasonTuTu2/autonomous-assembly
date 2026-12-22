@@ -6,7 +6,7 @@
 The upstream model permits 3.35 N·m. We modelled a 6 V operating point
 with about 1.62 N·m at stall and less torque at speed. Keeping the XML
 intact makes changes easy to audit. The trade-off is that opening the XML
-alone skips the Python limits. See the [model audit](model.md).
+alone skips the Python limits. See the [model audit](../model.md).
 
 **Restrict inverse kinematics to vertical grasps.** The jaw motor controls
 opening, leaving five joints to position and orient the wrist. Restricting
@@ -18,7 +18,7 @@ side grasps. Even a vertical target can be unreachable.
 **Separate appearance from contact geometry.** A solid box would block
 stud insertion. Hollow walls and segmented tubes leave room for studs.
 Small clearances improve solver stability but affect how easily parts fit.
-See [brick geometry](bricks.md).
+See [brick geometry](../bricks.md).
 
 **Lock the measured pose after a press.** A conditional weld approximates
 clutch without simulating flexing plastic. Preserving the measured offset

@@ -4,11 +4,11 @@ SO-101 follower • Native Windows, Python 3.12 and MuJoCo.
 
 ## Learning guides
 
-Start with the [code walkthrough](docs/walkthrough.md) to follow a keypress
-or a brick placement. The [math guide](docs/math.md) works through the numbers.
-Read the [decision log](docs/decisions.md) for trade-offs and the
-[development journal](docs/journal.md) for failures and fixes.
-Finish with the [interview questions](docs/interview.md).
+Start with the [code walkthrough](docs/learning/walkthrough.md) to follow a keypress
+or a brick placement. The [math guide](docs/learning/math.md) works through the numbers.
+Read the [decision log](docs/learning/decisions.md) for trade-offs and the
+[development journal](docs/learning/journal.md) for failures and fixes.
+Finish with the [interview questions](docs/learning/interview.md).
 
 ## Build with the SO-101
 

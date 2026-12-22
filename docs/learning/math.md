@@ -2,7 +2,7 @@
 
 ## Phase 1 · How does a joint angle move a point?
 
-In [forward kinematics](../robotics/kinematics.py), a link rotates a point
+In [forward kinematics](../../robotics/kinematics.py), a link rotates a point
 in its local frame and translates it into the parent frame.
 
 $$p_{parent}=R p_{local}+t$$
@@ -24,7 +24,7 @@ distance from the axis to the force's line of action, for a planar load.
 
 $$|\tau|=F d_{\perp}$$
 
-The [bridge trial](phase2.md) peaked at 3.62 N. **Suppose** the vertical
+The [bridge trial](../phase2.md) peaked at 3.62 N. **Suppose** the vertical
 load acts 0.20 m horizontally from a horizontal joint axis in the motion
 plane. Its contribution is 3.62 × 0.20 = **0.724 N·m**.
 
