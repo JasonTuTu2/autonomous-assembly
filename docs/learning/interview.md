@@ -106,3 +106,17 @@ Try covering the following points without reading the answers.
 - **Boundary.** Explain what a physical experiment or an unseen target would test next.
 
 If you can explain why the same bridge teaches us about control, constraints and the limits of simulation, you have a stronger answer than a list of libraries.
+
+## Phase 3 · Recovery
+
+**Why wait briefly before declaring a drop?** A contact can disappear for
+a solver step. Requiring a sustained gap reduces false alarms at the cost
+of [detection delay](math.md).
+
+**When is a second press a bad idea?** A missing connection can mean a
+tipped brick, a jam or a shifted support. Check pose, motion and load before
+regripping. An overload ends the current attempt.
+
+**How do you know the retry actually worked?** Inspect the event sequence,
+the continuously advancing clock, and the final measured poses and active
+connections. A retry counter alone only proves that a handler ran.

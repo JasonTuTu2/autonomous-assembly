@@ -55,3 +55,16 @@ This works because MuJoCo supplies exact poses. Physical hardware will need a se
 A failed tower could come from a poor sequence, a dropped brick or a collision during release. Fixing the sequence lets us reproduce the same manipulation failure. All [six demonstrations](../phase2.md) share one execution routine.
 
 Once a planner is introduced, retain these cases as controller regressions. Evaluate planning separately on unseen final structures where the builder's original order is withheld.
+
+## Phase 3 · Limit retries across failure types
+
+A missed grip can turn into a drop and then a failed connection. Giving each
+handler its own counter could allow a long chain on a single brick. The
+[recovery supervisor](../../robotics/recovery.py) shares two retries per
+placement and four across the build. A separate deadline includes time spent
+recovering. These are development settings for short simulated builds.
+
+A second press is only attempted when a released brick is still close to
+its target and level. A jam that exceeds the force limit latches a stop.
+The same symptom of a missing connection can therefore lead to different
+actions depending on the measured load and pose.

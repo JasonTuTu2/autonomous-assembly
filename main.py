@@ -53,14 +53,19 @@ def main():
     modes.add_argument("--editor", action="store_true", help="Build a manual LEGO target")
     modes.add_argument("--plan", nargs="?", const="builds/phase3.json", metavar="FILE",
                        help="Check an unordered Phase 3 target without opening the viewer")
+    modes.add_argument("--check", nargs="?", const="builds/phase3.json", metavar="FILE",
+                       help="Check structural stability and sampled robot paths")
     modes.add_argument("--assembly", choices=SEQUENCES, help="Run supplied LEGO instructions")
+    modes.add_argument("--drop-demo", action="store_true", help="Force a drop during the first lift")
     args = parser.parse_args()
-    if args.plan is not None:
+    if args.plan is not None or args.check is not None:
         from pathlib import Path
         from planning.structure import Target
         from simulation.planning import structural_plan
         try:
-            structural_plan(Target.loads(Path(args.plan).read_text(encoding="utf8")))
+            path = Path(args.check if args.check is not None else args.plan)
+            structural_plan(Target.loads(path.read_text(encoding="utf8")),
+                            robot=args.check is not None)
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
         return
@@ -71,6 +76,9 @@ def main():
         if instructions is None:
             return
         assembly = Assembly(instructions)
+    elif args.drop_demo:
+        from simulation.drop_demo import drop_demo
+        assembly = Assembly()
     elif args.assembly:
         assembly = Assembly(SEQUENCES[args.assembly])
     if args.bricks:
@@ -79,7 +87,11 @@ def main():
     trial = BlockTrial() if args.block else assembly
     sim = trial.sim if trial else Simulation()
     robot = trial.robot if trial else Controller(sim)
-    sequence = trial.run() if trial else None
+
+    def start_trial():
+        return drop_demo(trial) if args.drop_demo else trial.run()
+
+    sequence = start_trial() if trial else None
     keys = SimpleQueue()
     selected = None
     notice = ""
@@ -105,6 +117,8 @@ def main():
             with viewer.lock():
                 while not keys.empty():
                     key = keys.get()
+                    if assembly and assembly.recovery.terminal and key != ord("R"):
+                        continue
                     if key == ord("P"):
                         sim.paused = not sim.paused
                         print("Paused" if sim.paused else "Running", flush=True)
@@ -112,14 +126,19 @@ def main():
                         selected, notice = None, ""
                         if trial:
                             trial.reset()
-                            sequence = trial.run()
+                            sequence = start_trial()
                         else:
                             sim.reset()
                             robot.stop()
                         print("Reset and paused", flush=True)
                     elif key == ord("X"):
                         selected, notice = None, "Holding position"
-                        robot.stop()
+                        if assembly:
+                            from robotics.recovery import Fault, Issue
+                            assembly.recovery.halt(assembly, Fault(Issue.CANCEL, "Cancelled"))
+                            notice = "Cancelled | R reset"
+                        else:
+                            robot.stop()
                         sequence = None
                         print("Holding current position", flush=True)
                     elif not trial:
@@ -141,6 +160,7 @@ def main():
                             assembly.links.update(sim.data)
                         if robot.error:
                             print(robot.error, flush=True)
+                            notice = f"{robot.error} | R reset"
                             sim.paused = True
                             break
                     else:
@@ -156,7 +176,8 @@ def main():
                                 print(f"Peak vertical contact {assembly.peak_press:.2f} N", flush=True)
                             sequence = None
                         except (RuntimeError, ValueError) as exc:
-                            robot.stop()
+                            if not assembly:
+                                robot.stop()
                             sim.paused = True
                             notice = f"{trial.phase} stopped | {exc} | R reset"
                             print(f"Stopped during {trial.phase}. {exc}. R to reset.", flush=True)
@@ -165,6 +186,9 @@ def main():
             if assembly:
                 detail = notice or (f"{assembly.completed}/{len(assembly.names)}  {assembly.phase}"
                                     f"  |  Peak {assembly.peak_press:.2f} N  |  P run/pause  R reset")
+                if assembly.recovery.events and not assembly.recovery.terminal:
+                    last = assembly.recovery.events[-1]
+                    detail += f"\nRetries {sum(assembly.recovery.attempts.values())} | {last.action}"
             elif trial:
                 detail = "Block demo | P run/pause | Manual keys disabled"
             else:

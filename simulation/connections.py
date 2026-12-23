@@ -82,6 +82,10 @@ class Connections:
             pressure[pair] = pressure.get(pair, 0.) + force[0]
 
         for edge, (a, b) in self.pairs.items():
+            if edge in self.held and not data.eq_active[edge]:
+                del self.held[edge]
+                self.timer[edge] = 0.
+                continue
             if not pressure and edge not in self.held:
                 self.timer[edge] = 0.
                 continue

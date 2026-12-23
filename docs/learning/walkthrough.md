@@ -127,3 +127,22 @@ for i in range(5):
 ```
 
 The first five columns of the Jacobian correspond to the arm joints. The jaw and free brick have separate coordinates. Compare the wrist and shoulder results with the [worked torque calculation](math.md). The difference between the estimate and actuator reading is the most useful part of this experiment.
+
+## Phase 3 · Follow a failed grasp
+
+Run `python main.py --drop-demo` in the activated environment and press **P**.
+Trace one failure through [Assembly](../../robotics/assembly.py).
+
+1. `advance` steps the controller and physics. During lift, `check_state`
+   samples finger contacts every few milliseconds. Brief gaps are tolerated.
+2. A sustained gap raises a typed fault. This unwinds the current motion
+   so the old lift cannot keep issuing commands.
+3. `run` catches the fault for the current brick. `recover_pick` stops the
+   robot, checks where the jaws are, spends a retry and opens slowly.
+4. `check_supply` reads the fallen brick's position, tilt, motion and clearance.
+   `retreat` samples the escape path in private simulator data.
+5. `place` starts again with a fresh pickup point. Only `verify` advances
+   the completed count after checking all placed bricks.
+
+Watch the simulated timestamps in the console. The clock and the other
+bricks survive the retry. Pressing **R** explicitly starts a new world.

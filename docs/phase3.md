@@ -1,4 +1,4 @@
-# Phase 3 · First structural planner
+# Phase 3 · Planning and monitored execution
 
 ## Try the difference
 
@@ -54,14 +54,7 @@ These checks test short-term stability under simulated gravity and a
 controlled press. They cannot detect every failure caused by a real arm.
 The preview reports structural planning time separately from execution.
 
-## What remains
-
-The arm can attempt the generated order with the existing Phase 2 controller.
-The robot currently has three supply slots. A structural plan for four or
-five bricks remains available through **5**. Phase 3.7 will need to test
-approach, held-brick clearance, insertion and retraction before committing
-to a branch. Full recovery, order-independent replica verification and
-unseen-structure benchmarks are still open.
+## Why measured support poses matter
 
 The [crossed-stack regression](../tests/test_planned_build.py) reproduces
 a third-layer jam. Slowing the descent still exceeded 4 N. A tilted
@@ -75,3 +68,53 @@ missing the proposed 1° Phase 3 goal. These are simulation measurements.
 All six Phase 2 demonstrations still passed after the compensation change.
 The original tower now measured 0.483 mm and 1.23°, slightly higher than
 its [Phase 2 baseline](phase2.md). The correction does not improve every pose.
+
+## 3.7–3.9 · Check the path and execute
+
+**5** and `--plan` use the structural checks. **4** and `--check` add
+[arm access checks](../robotics/access.py) to each candidate prefix.
+Search can backtrack and try another construction order. If all fail,
+the terminal reports the number of checks and the last rejection.
+
+A separate MuJoCo scene contains the remaining supply and nominal placed
+bricks. The screen samples joint motion at most 0.04 rad apart and solves
+vertical wrist poses at intervals up to 10 mm along straight segments.
+It checks pickup, lift, transfer, wrist rotation, alignment, insertion,
+opening and withdrawal. Estimated slip changes the seated grasp offset
+from 3.5 to 2 mm and the vertical separation from 106.5 to 108 mm.
+A narrow obstacle between samples or unexpected slip can defeat this
+prediction. Execution recalculates motions from the measured scene.
+
+## 3.10 · Failure detection and recovery
+
+[Assembly.run](../robotics/assembly.py) commits a placement only after
+withdrawal and verification of the entire prefix. A retry keeps the
+running world, previous bricks and elapsed time. [Recovery](../robotics/recovery.py)
+logs the simulated time, brick, phase, cause and action. A shared budget
+limits retries to two per placement and four per build. Changing the kind
+of failure does not restart the 60 simulated second placement deadline.
+
+| Observation | Response and limits |
+| --- | --- |
+| Missing grip after closing, or loss during transport for over 16 ms | Stop motion. With vertical jaws over the supply side, wait, open slowly, check the settled brick, check the upward escape and re-pick at its measured location. |
+| Supply tipped, moving, obstructed, attached or outside the pickup area | Halt. No arbitrary grasp of a fallen brick near the build. |
+| Residual horizontal error above 0.25 mm | Measure again and correct at 6 mm/s. Reject errors above 2 mm. |
+| No connection after release | Only regrip a level, settled brick within 0.25 mm laterally and 0.3 mm vertically. If still loose, lift slightly and repeat insertion at 4 mm/s. |
+| Unexpected contact during empty pickup descent | Stop. Check the current pose for persistent contact, settle and verify, then screen a vertical retreat before trying again. Halt during other motions or if blocked. |
+| Earlier brick moves during empty descent | Allow a small connected displacement to settle for 250 ms. Require the complete prefix to pass again before retreat and fresh pickup planning. A broken support or persistent shift halts the build. |
+| Press load above 4 N, stalled clock, tracking timeout, invalid state or operator cancellation | Latch a stop. **P** cannot resume an abandoned trajectory. **R** resets the scene. |
+
+Run the [fault tests](../tests/test_recovery.py) with
+`python -m pytest -q -s tests/test_recovery.py` in the project environment.
+The drop demo applies opening torque to the jaw. The contact and disturbance
+tests inject sensor readings to isolate the recovery logic. They do not
+establish that the arm can escape a physical jam or repair a collapsed tower.
+
+## Remaining work
+
+Execution currently covers three supply slots, the central 8×8 studs and
+one top-down grasp family. Larger targets up to five bricks can be checked
+structurally. Replanning after a disturbance is limited to recalculating
+the next motions with intact supports. Independent final target matching
+and the unseen-build benchmark remain open. The existing per-placement
+check uses 0.5 mm and 1.5°. The Phase 3 goal is 1°.

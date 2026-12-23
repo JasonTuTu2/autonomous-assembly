@@ -36,13 +36,20 @@ class StabilityCheck:
         return None
 
 
-def structural_plan(target):
+def structural_plan(target, *, robot=False):
     start = perf_counter()
     graph = dependencies(target)
-    result = plan(target, StabilityCheck())
+    stable = StabilityCheck()
+    if robot:
+        from robotics.access import AccessCheck
+        access = AccessCheck(len(target.bricks))
+        result = plan(target, lambda prefix: access(prefix) or stable(prefix))
+    else:
+        result = plan(target, stable)
     elapsed = perf_counter()-start
     ids = {b: i for i, b in enumerate(result.order, 1)}
-    print(f"Structural plan in {elapsed:.2f} s ({result.tried} checks, {result.rejected} rejected)")
+    label = "Robot plan" if robot else "Structural plan"
+    print(f"{label} in {elapsed:.2f} s ({result.tried} checks, {result.rejected} rejected)")
     for b in result.order:
         support = ", ".join(f"#{ids[s]} ({n} studs)" for s, n in graph[b].items())
         print(f"  #{ids[b]}  x={b.x}  y={b.y}  layer={b.layer}  yaw={b.yaw}  "
@@ -58,7 +65,7 @@ def from_editor(editor, execute=False, path=TARGET_FILE):
             raise ValueError(f"Robot has {len(SUPPLY)} supply bricks. Use 5 for a structural plan.")
         if any(not b.fits(4) for b in snapshot.target.bricks):
             raise ValueError("Robot requires the central 8x8 studs. Use 5 to preview.")
-    result = structural_plan(snapshot.target)
+    result = structural_plan(snapshot.target, robot=execute)
     if execute:
         return result.instructions()
     path.parent.mkdir(parents=True, exist_ok=True)

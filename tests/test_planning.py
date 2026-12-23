@@ -54,3 +54,11 @@ def test_trial_handles_a_changed_branch():
     assert check((a, Brick(2,0,1,0)))  # misses its only support
     assert check((b,)) is None
     assert check((b,a)) is None
+
+
+def test_access_rejects_side_by_side_jaw_obstruction():
+    from robotics.access import AccessCheck
+    check = AccessCheck(2)
+    a, b = Brick(-1, 0, 0, 90), Brick(1, 0, 0, 90)
+    assert check((a,)) is None
+    assert "collision" in check((a, b))

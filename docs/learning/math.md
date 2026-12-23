@@ -93,3 +93,17 @@ For shoulder lift, −0.3845 − (−0.5398) = +0.1553. Gravity assists the pres
 To estimate a static limit, vary F and require every joint to stay inside its available torque range at that pose. Then repeat along the approach. The [6 V stall rating](../model.md) is a peak value, and actual sustained performance still needs measurement. The simulation's 0.08 N connection trigger and 4 N abort threshold are software settings. Neither answers how hard a real brick is to press.
 
 Further reading · [Modern Robotics, Statics of Open Chains](https://modernrobotics.northwestern.edu/nu-gm-book-resource/5-2-statics-of-open-chains/)
+
+## Phase 3 · How far can a brick fall before detection?
+
+The assembly timestep is 0.5 ms. The grip monitor samples about every 4 ms,
+or eight steps. It raises a fault when the last two-finger contact was more
+than 16 ms ago. At ideal sampling instants the next check is at 20 ms.
+A brick falling from rest under gravity travels
+
+    0.5 × 9.81 m/s² × (0.020 s)² ≈ 0.00196 m
+
+That is about 2 mm, roughly one fifth of a brick body height. Initial
+velocity, friction and the time of the last contact all affect the result.
+This estimate explains why detecting a drop still requires measuring
+where the brick actually lands.

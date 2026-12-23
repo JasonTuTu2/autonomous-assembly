@@ -16,17 +16,28 @@ Finish with the [interview questions](docs/learning/interview.md).
 
 Build a target or press **=** to load your Phase 2 save. **5** previews a
 structural order in the terminal and exports the unordered target to
-`builds/phase3.json`. **4** independently plans the current target and
-opens the robot scene. Press **P** to start motion. The original **.**
-shortcut still replays your manual order.
+`builds/phase3.json`. **4** independently plans the current target,
+screens the arm path and opens the robot scene. Press **P** to start motion.
+The original **.** shortcut still replays your manual order.
 
 To recheck the exported target without opening a window, run
 
     .\.venv\Scripts\python.exe main.py --plan
+    .\.venv\Scripts\python.exe main.py --check
 
 Structural checks cover up to five bricks. Robot execution still uses three
-supply positions and the central 8×8 studs. The planner checks support and
-settling. Robot clearance and reachability can still fail during execution.
+supply positions and the central 8×8 studs. The first command checks support and
+settling. The second adds sampled robot paths. Motion can still fail during execution.
+
+### Watch the arm recover a drop
+
+    .\.venv\Scripts\python.exe main.py --drop-demo
+
+Press **P**. During the first lift, an external torque opens the jaw for 30 ms.
+Watch the brick fall, then follow the terminal as the arm inspects the supply
+area, retreats and picks up the same brick. **R** resets the demonstration.
+**X** cancels an assembly and requires a reset. Automatic retries are limited
+to two per brick and four per build.
 See [Phase 3 progress](docs/phase3.md).
 
 ## Build with the SO-101

@@ -59,3 +59,22 @@ That suggested the brick was catching near the top of the studs. It was a diagno
 The first brick seated and connected, then the moving jaw hit a neighbouring stud while opening. The controller stopped during release. I limited opening to 0.09 rad and moved sideways 1 mm to clear the fixed jaw before retracting.
 
 [Assembly.verify](../../robotics/assembly.py) checks every placed brick after retraction. That catches an earlier layer disturbed by the latest move. The [stack and tower](../phase2.md) still exceed the proposed 1° orientation goal. Their current results are useful baselines for the next round of alignment work.
+
+## Phase 3 · Dropping a brick on purpose
+
+The [drop demo](../../simulation/drop_demo.py) waits until the brick bottom
+is 10 mm above the table and adds 0.2 N·m of opening torque for 30 ms.
+The arm sees finger contacts disappear. In the first trial, it stopped the lift
+correctly and the brick settled upright. Opening the jaw at the usual speed
+then triggered a tracking timeout.
+
+Position alone was misleading. The jaw was only about 0.0013 rad from its
+command, but still moving at about 0.146 rad/s. Completion requires speed
+below 0.02 rad/s. Waiting 250 ms and opening at 0.25 rad/s let the arm
+retreat, locate the brick roughly 0.6 mm from its original centre and
+complete the placement. The original tracking limits remain in force.
+
+The [recovery tests](../../tests/test_recovery.py) also disable a weld
+during release. The simulated connection manager now discards stale entries
+when MuJoCo reports the weld inactive. Otherwise a disconnected brick could
+look connected to the controller.
