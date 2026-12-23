@@ -64,6 +64,9 @@ See [Phase 3](docs/phase3.md) for recovery limits and [measured results](docs/be
     .\.venv\Scripts\python.exe main.py --assembly stack
 
 Press **P** to run or pause, **R** to reset and **X** to stop.
+During any robot build, press **9** for 4× playback and **9** again for 1×.
+The viewer shows the selected speed. Reset restores 1×. Actual speed depends
+on how quickly your computer can run the physics steps.
 Replace `stack` with `single`, `rotated`, `step`, `tower` or `bridge`.
 These are supplied construction orders. A terminal message reports each stage.
 

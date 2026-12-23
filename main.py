@@ -120,6 +120,9 @@ def main():
     selected = None
     notice = ""
     print("Paused. P run/pause | R reset | X stop", flush=True)
+    playback = 1
+    if assembly:
+        print("9 toggles build playback between 1x and 4x", flush=True)
     if not trial:
         print(f"{INCREASE_KEYS} +5° | {DECREASE_KEYS} -5° | G toggle jaw | H home", flush=True)
     with mujoco.viewer.launch_passive(
@@ -146,7 +149,11 @@ def main():
                     if key == ord("P"):
                         sim.paused = not sim.paused
                         print("Paused" if sim.paused else "Running", flush=True)
+                    elif assembly and key == ord("9"):
+                        playback = 4 if playback == 1 else 1
+                        print(f"Build playback {playback}x", flush=True)
                     elif key == ord("R"):
+                        playback = 1
                         selected, notice = None, ""
                         if trial:
                             trial.reset()
@@ -174,7 +181,9 @@ def main():
                         except ValueError as exc:
                             notice = str(exc)
                             print("Rejected", exc, flush=True)
-                for _ in range(16):
+                # Batch more control/physics steps per frame, keeping the
+                # original frame period, timestep and simulated deadlines.
+                for _ in range(16 * playback):
                     if sim.paused:
                         break
                     if sequence is None:
@@ -208,6 +217,7 @@ def main():
                             sequence = None
             state = "PAUSED" if sim.paused else "RUNNING"
             if assembly:
+                state += f"  {playback}x [9 speed]"
                 grip = assembly.grips[min(assembly.completed, len(assembly.grips)-1)]
                 detail = notice or (f"{assembly.completed}/{len(assembly.names)}  {assembly.phase}  {grip} grip"
                                     f"  |  Peak {assembly.peak_press:.2f} N  |  P run/pause  R reset")
