@@ -14,7 +14,7 @@ def check_path(model, path, stride=10):
             raise ValueError("Robot collision along proposed path")
 
 
-def straight(kinematics, start, xyz, dt, speed=.055):
+def straight(kinematics, start, xyz, dt, speed=.055, *, end_yaw=None):
     """Move a vertically oriented wrist along a line with eased endpoints."""
     origin = kinematics.forward(start[:5], np.eye(4))
     if np.linalg.norm(origin[:3, 2] - [0, 0, 1]) > .004:
@@ -30,7 +30,8 @@ def straight(kinematics, start, xyz, dt, speed=.055):
     knots = np.linspace(0, 1, max(4, int(np.ceil(distance/.01))+1))
     angles = [start[:5]]
     for u in knots[1:]:
-        angles.append(kinematics.vertical(p + u*(xyz-p), angles[-1], yaw=yaw))
+        orientation = yaw if end_yaw is None else yaw + u*(end_yaw-yaw)
+        angles.append(kinematics.vertical(p + u*(xyz-p), angles[-1], yaw=orientation))
     spline = CubicSpline(knots, angles)
     duration = max(.2, 1.875*distance/speed)
     for _ in range(6):

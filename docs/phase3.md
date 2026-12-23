@@ -161,3 +161,37 @@ See the [benchmark report](benchmark.md) for the frozen targets, first
 evaluation, repeat measurements and remaining failures. Five supply slots
 are available. Accessibility, load, seating and final pose checks can still
 reject a target within the nominal workspace.
+
+## Choosing the grasp for each placement
+
+The [grip profiles](../robotics/grasp.py) describe which faces the fingers
+contact. Width spans 15.8 mm. Length spans 31.8 mm. Either can produce
+a 0° or 90° placement. The target stores the brick pose independently of
+the grasp. Robot instructions add a fifth field, `width` or `length`.
+
+[AccessCheck](../robotics/access.py) screens both motions against the
+remaining supply and the current prefix. For each possible ending grip
+it keeps a feasible route to that wrist pose, trying the other previous
+grip if the approach is blocked. It scores the minimum sampled distance
+between the jaws and previously placed bricks during insertion, release
+and lateral clearance, capped at 1 mm. Length gets a 0.5 mm penalty because
+it slips more easily. The scores accumulate along a route. This heuristic
+selects a grip within the first feasible construction order. It does not
+exhaustively optimize all construction orders.
+
+For neighbours touching along their long sides, the search first tries
+the end of the row where the fixed jaw faces outward. This leaves room
+for the small shift observed when the first brick is released. With only
+0.2 mm of nominal clearance, reversing the order can change the result.
+
+The simulated length grip opens to 0.35 rad. After closing, the torque
+cap drops to 0.09 N·m during transport and insertion. The wrist turns
+during transfer, the arm measures slip from a higher approach point,
+and the last descent runs at 4 mm/s. The jaw opens to 0.30 rad before
+the 1 mm sideways clearance move. The existing 4 N cutoff, active weld
+checks and independent replica verification still apply. These values
+are tuned for the simulation. They require physical calibration.
+
+The [end-to-end tests](../tests/test_grasps.py) check both end faces
+during transport, the release and withdrawal stages, absence of final
+jaw contact and the final pose and connection checks on both grid axes.

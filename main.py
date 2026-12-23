@@ -55,6 +55,7 @@ def main():
                        help="Check an unordered Phase 3 target without opening the viewer")
     modes.add_argument("--check", nargs="?", const="builds/phase3.json", metavar="FILE",
                        help="Check structural stability and sampled robot paths")
+    modes.add_argument("--grip-demo", action="store_true", help="Plan two adjacent bricks using both grips")
     modes.add_argument("--assembly", choices=SEQUENCES, help="Run supplied LEGO instructions")
     modes.add_argument("--drop-demo", action="store_true", help="Force a drop during the first lift")
     modes.add_argument("--spin-demo", action="store_true", help="Spin a falling brick during pickup")
@@ -73,7 +74,13 @@ def main():
             parser.error(str(exc))
         return
     assembly = None
-    if args.editor:
+    if args.grip_demo:
+        from planning.structure import Brick, Target
+        from simulation.planning import structural_plan
+        target = Target((Brick(-1, 0, 0, 90), Brick(1, 0, 0, 90)))
+        plan = structural_plan(target, robot=True)
+        assembly = Assembly(plan.instructions(), target=target)
+    elif args.editor:
         from simulation.editor import run_editor
         instructions = run_editor()
         if instructions is None:
@@ -201,7 +208,8 @@ def main():
                             sequence = None
             state = "PAUSED" if sim.paused else "RUNNING"
             if assembly:
-                detail = notice or (f"{assembly.completed}/{len(assembly.names)}  {assembly.phase}"
+                grip = assembly.grips[min(assembly.completed, len(assembly.grips)-1)]
+                detail = notice or (f"{assembly.completed}/{len(assembly.names)}  {assembly.phase}  {grip} grip"
                                     f"  |  Peak {assembly.peak_press:.2f} N  |  P run/pause  R reset")
                 if assembly.recovery.events and not assembly.recovery.terminal:
                     last = assembly.recovery.events[-1]

@@ -30,7 +30,7 @@ def test_independent_of_order(tmp_path):
     assert result.instructions() == [(0, -2, 0, 90), (0, 2, 0, 90), (0, 0, 1, 90)]
     np.testing.assert_array_equal(before, left.data.qpos)
     np.testing.assert_array_equal(flags, left.data.eq_active)
-    assert from_editor(left, execute=True) == result.instructions()
+    assert [row[:4] for row in from_editor(left, execute=True)] == result.instructions()
     export = tmp_path / "phase3.json"
     from_editor(right, path=export)
     assert Target.loads(export.read_text()) == first.target
@@ -55,9 +55,12 @@ def test_trial_handles_a_changed_branch():
     assert check((b,a)) is None
 
 
-def test_access_rejects_side_by_side_jaw_obstruction():
+def test_access_changes_grip_for_side_by_side_jaw_obstruction():
     from robotics.access import AccessCheck
     check = AccessCheck(2)
     a, b = Brick(-1, 0, 0, 90), Brick(1, 0, 0, 90)
     assert check((a,)) is None
-    assert "collision" in check((a, b))
+    with pytest.raises(ValueError, match="collision"):
+        check.screen((a,b), "width", check.routes[(a,)][0])
+    assert check((a, b)) is None
+    assert check.selected((a,b)) == ("width", "length")

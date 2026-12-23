@@ -8,6 +8,7 @@ from robotics.controller import Controller
 from robotics.kinematics import Kinematics
 from robotics.motion import straight
 from robotics.routing import approach, clear
+from robotics.grasp import GRIPS
 from robotics.recovery import Fault, Issue, Recovery, check_supply
 from simulation.brick import HEIGHT, PITCH, add_brick
 from simulation.connections import Connections, add_welds
@@ -19,9 +20,9 @@ from simulation.environment import SCENE, Simulation
 DEST = np.array([.21, -.06])
 GRID = np.array([(i+.5, j+.5) for i in range(-4,4) for j in range(-4,4)])*PITCH
 SUPPLY = [(.20, .05), (.245, .05), (.155, .05), (.20, .105), (.245, .105)]
-OFFSET = .0035
+OFFSET = GRIPS["width"].offset
 PICK = .1065
-OPEN = .22
+OPEN = GRIPS["width"].opening
 TORQUE = .14
 MAX_PRESS = 4.0  # N, simulation abort threshold, not a hardware rating
 SEQUENCES = {
@@ -59,7 +60,10 @@ class Assembly:
     def __init__(self, instructions=((0, 0, 0),), *, target=None, supply=SUPPLY, tolerance=None, obstacles=()):
         if not 1 <= len(instructions) <= min(len(supply), 5):
             raise ValueError("One to five supply bricks required")
-        self.instructions = [(*row, 90) if len(row) == 3 else tuple(row) for row in instructions]
+        self.grips = tuple(row[4] if len(row) == 5 else "width" for row in instructions)
+        if any(g not in GRIPS for g in self.grips) or any(len(row) not in (3,4,5) for row in instructions):
+            raise ValueError("Expected x, y, layer and optional yaw and grip")
+        self.instructions = [(*row, 90) if len(row) == 3 else tuple(row[:4]) for row in instructions]
         for x, y, level, yaw in self.instructions:
             w, h = (2, 1) if yaw == 0 else (1, 2)
             if yaw not in (0, 90) or abs(x)+w > 4 or abs(y)+h > 4 or level not in range(5):
@@ -68,7 +72,7 @@ class Assembly:
         self.target = target or planned
         self.tolerance = tolerance or (Tolerance() if target is not None else Tolerance(.5, 1.5))
         self.names = tuple(f"part{i}" for i in range(len(instructions)))
-        self.initial = (self.names, tuple(self.instructions))
+        self.initial = (self.names, tuple(self.instructions), self.grips)
         self.sim = Simulation(scene(self.names, supply, obstacles))
         self.kin = Kinematics(self.sim.model)
         self.robot = Controller(self.sim, mujoco.MjModel.from_xml_path(str(SCENE)))
@@ -76,7 +80,7 @@ class Assembly:
 
     def reset(self):
         self.sim.reset()
-        self.names, rows = self.initial
+        self.names, rows, self.grips = self.initial
         self.instructions = list(rows)
         m = self.sim.model
         self.sim.jaw_limit = TORQUE
@@ -141,7 +145,11 @@ class Assembly:
         ids = list(self.bench)
         self.allowed[self.active, ids] = self.allowed[ids, self.active] = free
         r = self.robot
-        r.start(straight(self.kin, self.sim.data.ctrl.copy(), np.r_[xy, z], r.dt, speed))
+        end_yaw = None
+        if phase == "transfer" and self.grips[self.completed] == "length":
+            end_yaw = GRIPS["length"].target_roll(self.instructions[self.completed][3])
+        r.start(straight(self.kin, self.sim.data.ctrl.copy(), np.r_[xy, z], r.dt, speed,
+                         end_yaw=end_yaw))
         yield from self.advance()
 
     def jaw(self, target):
@@ -242,11 +250,15 @@ class Assembly:
         roll = angle % np.pi - np.pi/2
         if abs(roll) < .01:
             roll = 0.
-        source = centre - OFFSET*np.array([np.cos(roll), np.sin(roll)])
-        side = np.array([1., 0.]) if yaw else np.array([0., -1.])
-        destination = DEST + np.array([x, y])*PITCH - OFFSET*side
+        grip = GRIPS[self.grips[i]]
+        roll += grip.pickup_roll
+        if roll > np.pi/2:
+            roll -= np.pi
+        source = centre - grip.offset*np.array([np.cos(roll), np.sin(roll)])
+        side = grip.direction(grip.target_roll(yaw))
+        destination = DEST + np.array([x, y])*PITCH - grip.offset*side
         q = self.kin.vertical(np.r_[source, .158], r.positions[:5], roll)
-        r.start(approach(self, np.r_[q, OPEN], source, roll))
+        r.start(approach(self, np.r_[q, grip.opening], source, roll))
         yield from self.advance()
         current = check_supply(self)
         if np.linalg.norm(current - centre) > .0005:
@@ -256,11 +268,16 @@ class Assembly:
         r.gripping = True
         yield from self.jaw(-.025)
         self.check_grip()
-        yield from self.line("lift", source, .158)
+        lengthwise = self.grips[i] == "length"
+        speed = .115 if lengthwise else .085
+        if lengthwise:
+            # The angled jaw can squeeze the brick out during a long carry.
+            self.sim.jaw_limit = min(self.sim.jaw_limit, .09)
+        yield from self.line("lift", source, .158, speed)
         self.check_grip()
-        yield from self.line("transfer", destination, .158)
+        yield from self.line("transfer", destination, .158, speed)
         self.check_grip()
-        turn = (0. if yaw else -np.pi/2) - roll
+        turn = grip.target_roll(yaw) - roll if self.grips[i] == "width" else 0.
         if abs(turn) > 1e-6:
             self.phase = "rotate"
             goal = self.sim.data.ctrl.copy()
@@ -279,13 +296,14 @@ class Assembly:
             drift = np.mean(supports, axis=0)
             target += drift[:2]
             height += drift[2]
-        yield from self.line("align", destination, PICK+height+.005)
+        hover = PICK+height+(.008 if self.grips[i] == "length" else .005)
+        yield from self.line("align", destination, hover, speed)
         self.check_grip()
         part = self.sim.data.body(self.names[i])
         target += self.support_shift(i)
         # Correct the actual slip, then infer the descent from the brick bottom.
         destination = destination + target - part.xpos[:2]
-        yield from self.line("correct", destination, PICK+height+.005, .012)
+        yield from self.line("correct", destination, hover, .012)
         self.check_grip()
         while np.linalg.norm(part.xpos[:2]-target) > .00025:
             error = target - part.xpos[:2]
@@ -294,9 +312,9 @@ class Assembly:
             self.recovery.retry(self, Fault(Issue.ALIGN, "Residual error above 0.25 mm"),
                                 "measure and realign at reduced speed")
             destination += error
-            yield from self.line("correct", destination, PICK+height+.005, .006)
+            yield from self.line("correct", destination, hover, .006)
             self.check_grip()
-        depth = PICK+height+.005 + height - part.xpos[2]
+        depth = hover + height - part.xpos[2]
         if abs(depth - PICK - height) > .004:
             raise Fault(Issue.DROP, "Excessive vertical slip")
         # First brick-on-brick interface. Compensate jaw-induced roll during
@@ -304,9 +322,15 @@ class Assembly:
         parallel = any(sl == layer-1 and angle == yaw and
                        cells(x, y, yaw//90) & cells(sx, sy, angle//90)
                        for sx, sy, sl, angle in self.instructions[:i])
-        self.release_gap = .06 if supports and not parallel else .09
+        self.release_gap = .06 if supports and not parallel and self.grips[i] == "width" else grip.release
         bias = .0002*side if layer == 1 and len(supports) == 1 and parallel else 0.
-        yield from self.line("seat", destination+bias, depth-.0004, .01)
+        if lengthwise:
+            # The end grip slips down further as the wrist descends.
+            depth += .0006
+            bias = .00015*side if yaw else 0.
+        yield from self.line("seat", destination+bias, depth-.0004, .004 if lengthwise else .01)
+        if lengthwise:
+            self.sim.jaw_limit = TORQUE
         self.phase = "release"
         r.gripping = False
         # A full opening here hits neighbouring studs. Clear the fixed jaw first.
@@ -345,6 +369,8 @@ class Assembly:
         r = self.robot
         r.stop()
         r.gripping = False
+        if self.grips[self.completed] == "length":
+            self.sim.jaw_limit = TORQUE
         # A loose brick can settle on the table, but never allow it to hit
         # the destination plate or an existing assembly during recovery.
         self.allowed[self.active, 0] = self.allowed[0, self.active] = True
@@ -356,7 +382,7 @@ class Assembly:
         self.recovery.retry(self, fault, "hold, inspect the supply area and re-pick")
         self.phase = "inspect"
         yield from self.advance(.25)
-        r.move(np.r_[self.sim.data.ctrl[:5], OPEN], speed=.25)
+        r.move(np.r_[self.sim.data.ctrl[:5], GRIPS[self.grips[self.completed]].opening], speed=.25)
         yield from self.advance(.85)
         check_supply(self)
         yield from self.retreat()
@@ -444,6 +470,7 @@ class Assembly:
                 raise Fault(Issue.DISTURBED, "Survivor obstructs a missing support")
         order = kept + missing + list(range(self.completed, len(self.names)))
         self.names = tuple(self.names[k] for k in order)
+        self.grips = tuple(self.grips[k] for k in order)
         self.instructions = [self.instructions[k] for k in order]
         self.completed = len(kept)
         if kept:

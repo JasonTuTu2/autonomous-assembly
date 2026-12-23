@@ -25,6 +25,7 @@ def evaluate(case):
         target = Target(tuple(Brick(*pose) for pose in case["poses"]))
         plan = structural_plan(target, robot=True, supply=supply)
         row["planned"] = True
+        row["grips"] = plan.grips
     except ValueError as exc:
         row["reason"] = str(exc)
         return row

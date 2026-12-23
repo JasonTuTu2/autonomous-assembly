@@ -29,6 +29,17 @@ Autonomous plans support one to five bricks. The arm uses five supply
 positions and the central 8×8 studs. The first command checks support and
 settling. The second adds sampled robot paths. Motion can still fail during execution.
 
+### Watch the arm choose its grip
+
+    .\.venv\Scripts\python.exe main.py --grip-demo
+
+Press **P**. The planner gets two adjacent upright 2×4 bricks. It picks
+the first across the 15.8 mm width and the second across the 31.8 mm length
+to keep the jaws clear of the first brick. The console prints each choice.
+The viewer shows the active grip. Editor **4** and `--check` use the same
+planner. Structural **5** has no arm or grip decisions. Manual replay and
+the original supplied orders default to width.
+
 ### Watch the arm recover a drop
 
     .\.venv\Scripts\python.exe main.py --drop-demo

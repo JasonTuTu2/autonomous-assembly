@@ -79,3 +79,18 @@ A missing measurement means execution stopped before a complete pose set
 was available. Failed retraction checks use the last measured pose. The
 [summary command](../benchmarks/summary.py) verifies dataset coverage and
 recomputes statistics from the JSON lines. See the [run instructions](../README.md).
+
+## Follow-up with both grip orientations
+
+The [dual-grip run](../benchmarks/dual-grip.jsonl) retained 18/20 verified
+positive layouts. The planner selected width for those targets. The same
+staircase and five-brick errors remain. The original negative control
+`blocked-24` depends on the old width-only gripper policy. The new planner
+used width then length and verified both adjacent bricks. The other three
+negative controls were rejected. The original labels and historical scores
+remain unchanged for comparison.
+
+Separate mixed-grip tests on perpendicular rows confirmed release, complete
+withdrawal and stability. Worst measured 3D error across those two builds
+was 0.218 mm. Worst angular error was 0.603°. Peak press was 3.59 N.
+These results cover the simulated SO-101 and the current 2×4 geometry.

@@ -29,15 +29,21 @@ class Plan:
     order: tuple[Brick, ...]
     tried: int
     rejected: int
+    grips: tuple[str, ...] = ()
 
     def instructions(self):
-        return [(b.x, b.y, b.layer, b.yaw) for b in self.order]
+        poses = [(b.x, b.y, b.layer, b.yaw) for b in self.order]
+        if self.grips:
+            return [(*pose, grip) for pose, grip in zip(poses, self.grips, strict=True)]
+        return poses
 
 
-def plan(target, check=None):
+def plan(target, check=None, *, priority=None):
     """check(prefix) returns a rejection reason, or None if the prefix is feasible."""
     graph = dependencies(target)
     candidates = bottom_up(target)
+    if priority is not None:
+        candidates = sorted(candidates, key=lambda b: (b.layer, priority(b)))
     tried = rejected = 0
     last = "no available placement"
 

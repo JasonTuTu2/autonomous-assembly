@@ -101,3 +101,17 @@ support. In a centred development pair, 0.08 and 0.09 rad openings hit
 the support during clearance. Both 0.06 and 0.07 rad succeeded. The planner
 and controller now use 0.06 rad for a purely crossed support. The other
 placements still use 0.09 rad.
+
+## Picking up a brick by its ends
+
+The 31.8 mm grip passed the initial lift and transfer test, then slipped
+during the longer motion to the plate. One reason the full cycle matters
+is the moving jaw's angle. More squeeze can push the brick down. With a
+0.09 N·m carrying limit, a turn during transfer and slower seating, the
+arm completed end-grip placements at both 0° and 90°. Maximum final
+position error in those two single-brick trials was 0.217 mm.
+
+A second issue appeared in a tight row. The first brick shifted toward
+the fixed finger. The second hit it during descent. Placing the first
+brick at the other end put that shift on the outside of the row.
+Run `python main.py --grip-demo` and press **P** to see a mixed-grip plan.

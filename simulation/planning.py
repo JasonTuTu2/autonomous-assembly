@@ -1,5 +1,6 @@
 """Check structural plans in a separate physics scene before offering a handoff."""
 from time import perf_counter
+from dataclasses import replace
 
 from planning.sequence import dependencies, plan
 from planning.structure import Target
@@ -44,7 +45,10 @@ def structural_plan(target, *, robot=False, supply=None):
         from robotics.access import AccessCheck
         from robotics.assembly import SUPPLY
         access = AccessCheck(len(target.bricks), SUPPLY if supply is None else supply)
-        result = plan(target, lambda prefix: access(prefix) or stable(prefix))
+        locations = {(b.x, b.y, b.layer, b.yaw) for b in target.bricks}
+        result = plan(target, lambda prefix: access(prefix) or stable(prefix),
+                      priority=lambda b: access.priority(b, locations))
+        result = replace(result, grips=access.selected(result.order))
     else:
         result = plan(target, stable)
     elapsed = perf_counter()-start
@@ -53,8 +57,9 @@ def structural_plan(target, *, robot=False, supply=None):
     print(f"{label} in {elapsed:.2f} s ({result.tried} checks, {result.rejected} rejected)")
     for b in result.order:
         support = ", ".join(f"#{ids[s]} ({n} studs)" for s, n in graph[b].items())
+        grip = f"  grip={result.grips[ids[b]-1]}" if result.grips else ""
         print(f"  #{ids[b]}  x={b.x}  y={b.y}  layer={b.layer}  yaw={b.yaw}  "
-              f"supported by {support or 'plate'}")
+              f"supported by {support or 'plate'}{grip}")
     return result
 
 

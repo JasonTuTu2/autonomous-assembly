@@ -80,3 +80,12 @@ Welding every touching pair can create redundant constraints around a
 bridge. Check each active weld against the target support graph, including
 stud count, and require a path to the plate for every brick. This permits
 different valid spanning trees for the same structure.
+
+## Grasp choice and target yaw
+
+The target yaw describes where the brick should finish. The grip describes
+which two faces the fingers hold. Keeping them separate lets the planner
+try another grasp without changing the design. Both options must pass the
+complete sampled path. Within 0.5 mm of the same jaw clearance, the
+planner favours the width grip because it proved less sensitive to slip.
+See the [selection rule](../phase3.md#choosing-the-grasp-for-each-placement).
