@@ -36,11 +36,11 @@ def test_independent_of_order(tmp_path):
     assert Target.loads(export.read_text()) == first.target
 
 
-def test_bounds_are_separate():
-    editor = build([(4, 0, 0)])
-    assert extract(editor).target.bricks == (Brick(4,0,0,0),)
+def test_editor_and_arm_share_bounds():
+    with pytest.raises(ValueError, match="Edge"):
+        build([(4, 0, 0)])
     with pytest.raises(ValueError, match="8x8"):
-        from_editor(editor, execute=True)
+        Brick(4, 0, 0, 0)
     tower = build([(0,0,i%2) for i in range(5)])
     assert len(plan(extract(tower).target, StabilityCheck()).order) == 5
     assert len(from_editor(tower, execute=True)) == 5

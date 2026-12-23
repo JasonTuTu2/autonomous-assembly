@@ -5,6 +5,7 @@ import mujoco
 import numpy as np
 
 from robotics.assembly import DEST, PICK, SUPPLY, scene
+from planning.structure import PLATE_HALF
 from robotics.grasp import GRIPS
 from robotics.kinematics import Kinematics
 from simulation.brick import HEIGHT, PITCH
@@ -42,7 +43,7 @@ class AccessCheck:
         return self.routes[prefix][0].grips
 
     def __call__(self, prefix):
-        if not prefix[-1].fits(4):
+        if not prefix[-1].fits(PLATE_HALF):
             return "Outside the central 8x8 studs"
         choices, errors = [], []
         for name in GRIPS:

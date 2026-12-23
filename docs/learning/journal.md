@@ -60,6 +60,19 @@ The first brick seated and connected, then the moving jaw hit a neighbouring stu
 
 [Assembly.verify](../../robotics/assembly.py) checks every placed brick after retraction. That catches an earlier layer disturbed by the latest move. The [stack and tower](../phase2.md) still exceed the proposed 1° orientation goal. Their current results are useful baselines for the next round of alignment work.
 
+## Phase 3 · When the editor and simulator disagreed
+
+| Symptom | What changed |
+| --- | --- |
+| Backspace cleared the view but adding bricks failed. | Reset the editor records and bonds as well as MuJoCo. Detect a clock reset even if the viewer consumes the key. Press **6** to build again. |
+| A design fit the editor but extended past the robot plate. | Both scenes now share 64 stud positions. Moving or rotating a held brick checks its entire footprint. |
+| A settled Space drop could not be planned. | Read the actual pose and support geometry. The editor displays placed and connected counts separately. |
+| A fallen brick appeared to support another brick. | The old drop coordinates were stale. **Delete** now checks active bonds and live vertical contacts. |
+
+The [editor tests](../../tests/test_editor.py) give a loose brick horizontal
+velocity, let gravity take it off a tower, then delete it and verify both
+remaining layers.
+
 ## Phase 3 · Dropping a brick on purpose
 
 The [drop demo](../../simulation/drop_demo.py) waits until the brick bottom
@@ -89,7 +102,7 @@ trials. Changing the jaw torque and pickup height did little for the tilt.
 A small lateral movement during compression helped. Applying 0.2 mm at
 every layer produced 0.69 mm error on the development tower. Applying it
 only at the first brick-on-brick interface gave 0.397 mm and 0.993°. The
-controller uses that adjustment for a single parallel support. The change
+controller uses that adjustment for a width grip on a single parallel support. The change
 also let the scattered two-brick checkpoint pass at about 0.74°. These are
 empirical simulator settings. See the [benchmark](../benchmark.md) for
 how well the change generalized.
@@ -98,16 +111,15 @@ how well the change generalized.
 
 The moving jaw struck a lower brick when opening over a perpendicular
 support. In a centred development pair, 0.08 and 0.09 rad openings hit
-the support during clearance. Both 0.06 and 0.07 rad succeeded. The planner
-and controller now use 0.06 rad for a purely crossed support. The other
-placements still use 0.09 rad.
+the support during clearance. Both 0.06 and 0.07 rad succeeded. For a width grip, the planner and controller now use 0.06 rad over
+purely crossed supports and 0.09 rad otherwise. The end grip needs 0.30 rad.
 
-## Picking up a brick by its ends
+## Phase 3 · Picking up a brick by its ends
 
 The 31.8 mm grip passed the initial lift and transfer test, then slipped
 during the longer motion to the plate. One reason the full cycle matters
 is the moving jaw's angle. More squeeze can push the brick down. With a
-0.09 N·m carrying limit, a turn during transfer and slower seating, the
+0.09 N·m carrying limit, a turn during transfer and 4 mm/s seating, the
 arm completed end-grip placements at both 0° and 90°. Maximum final
 position error in those two single-brick trials was 0.217 mm.
 
@@ -115,3 +127,18 @@ A second issue appeared in a tight row. The first brick shifted toward
 the fixed finger. The second hit it during descent. Placing the first
 brick at the other end put that shift on the outside of the row.
 Run `python main.py --grip-demo` and press **P** to see a mixed-grip plan.
+
+
+## Phase 3 · What the benchmark taught us
+
+The [first exposure](../benchmark.md#results) verified 14 of 20 positive
+layouts. After recovery and insertion changes the replay reached 17.
+Reducing the jaw opening over crossed supports brought it to 18. The
+staircase missed the angle limit and the five-brick build missed both
+pose limits. Half the positive cases were single bricks.
+
+The [dual-grip follow-up](../benchmark.md#follow-up-with-both-grip-orientations)
+kept the same 18 passes. Its most interesting result sits outside that
+denominator. The old width-only obstruction test, `blocked-24`, succeeded
+using width then length. We kept the original labels so you can compare
+the runs and see which assumption changed.

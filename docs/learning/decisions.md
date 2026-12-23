@@ -54,24 +54,52 @@ This works because MuJoCo supplies exact poses. Physical hardware will need a se
 
 A failed tower could come from a poor sequence, a dropped brick or a collision during release. Fixing the sequence lets us reproduce the same manipulation failure. All [six demonstrations](../phase2.md) share one execution routine.
 
-Once a planner is introduced, retain these cases as controller regressions. Evaluate planning separately on unseen final structures where the builder's original order is withheld.
+We retained those cases as controller regressions. The [autonomous benchmark](../benchmark.md) withholds the builder's order.
+
+## Phase 3 · Separate the design from the build
+
+A Space drop can settle into a valid design without engaging a weld.
+[Extraction](../../simulation/target.py) waits for 40 ms of low motion
+within a 0.5 s window, measures poses relative to the plate and checks
+grid alignment, overlap and support. The editor and robot share an 8×8
+plate. Designs outside that area now fail early. The isolated stability
+trial and the completed robot build still require physical connections.
+
+### Why search one placement at a time?
+
+The [planner](../../planning/sequence.py) requires every overlapping
+support in the layer below to be present. That conservative rule may
+exclude a workable order, but it prunes unsupported branches before
+expensive simulation. Depth-first search can backtrack after a failed
+path or stability check. It returns the first complete feasible order.
+Exploring every successful order could reduce travel at extra planning cost.
 
 ## Phase 3 · Limit retries across failure types
 
 A missed grip can turn into a drop and then a failed connection. Giving each
 handler its own counter could allow a long chain on a single brick. The
 [recovery supervisor](../../robotics/recovery.py) shares two retries per
-placement and four across the build. A separate deadline includes time spent
-recovering. These are development settings for short simulated builds.
+brick and four across the build. A 60-second simulated placement
+deadline includes time spent recovering. These are development settings for short simulated builds.
 
 A second press is only attempted when a released brick is still close to
 its target and level. A jam that exceeds the force limit latches a stop.
 The same symptom of a missing connection can therefore lead to different
 actions depending on the measured load and pose.
 
+### When can the arm keep going?
+
+With an empty gripper, a cleared obstruction can permit a checked retreat.
+A fixed post may allow a detour before contact. Sustained unexpected contact or a
+press above 4 N stops execution. During a collapse survey the controller
+waits 600 ms, verifies surviving placements and rebuilds accessible loose
+pieces in dependency order. A detached final brick still seated on its
+studs can instead be pressed again. Tipped bricks, attached clumps and
+buried supports remain outside the automatic repair cases.
+
 ## Phase 3 · Match the target independently
 
-The [verifier](../../robotics/verification.py) accepts either assignment
+The [verifier](../../robotics/verification.py) considers every assignment
 of identical bricks. A half turn preserves a 2×4 brick's geometry. A
 quarter turn changes its occupied studs. At five bricks, checking 120
 assignments keeps the implementation small enough to audit.
@@ -81,11 +109,14 @@ bridge. Check each active weld against the target support graph, including
 stud count, and require a path to the plate for every brick. This permits
 different valid spanning trees for the same structure.
 
-## Grasp choice and target yaw
+## Phase 3 · Grasp choice and target yaw
 
 The target yaw describes where the brick should finish. The grip describes
 which two faces the fingers hold. Keeping them separate lets the planner
-try another grasp without changing the design. Both options must pass the
-complete sampled path. Within 0.5 mm of the same jaw clearance, the
-planner favours the width grip because it proved less sensitive to slip.
+try another grasp without changing the design. Each candidate must pass its own sampled path.
+The planner retains a route for each feasible ending grip. If the best
+previous wrist pose blocks the next approach, it can try the other one.
+Width gets a 0.5 mm scoring advantage because it proved less sensitive
+to slip. The [worked example](math.md#phase-3--scoring-two-grips) shows
+when length still wins.
 See the [selection rule](../phase3.md#choosing-the-grasp-for-each-placement).

@@ -4,6 +4,7 @@ import json
 
 import numpy as np
 
+PLATE_HALF = 4
 PITCH = .008
 HEIGHT = .0096
 POSITION_TOL = .0004
@@ -46,8 +47,8 @@ class Brick:
             raise ValueError("Expected integer grid coordinates and yaw")
         if self.yaw not in (0, 90) or not 0 <= self.layer < 5:
             raise ValueError("Expected a 0 or 90 degree brick on layers 0-4")
-        if not self.fits(6):
-            raise ValueError("Brick outside the 12x12 target plate")
+        if not self.fits(PLATE_HALF):
+            raise ValueError("Brick outside the 8x8 target plate")
 
     @property
     def footprint(self):

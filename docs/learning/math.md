@@ -94,6 +94,44 @@ To estimate a static limit, vary F and require every joint to stay inside its av
 
 Further reading · [Modern Robotics, Statics of Open Chains](https://modernrobotics.northwestern.edu/nu-gm-book-resource/5-2-statics-of-open-chains/)
 
+## Phase 3 · From an editor pose to a robot target
+
+A saved grid location travels with the plate. First express the measured
+brick in the editor plate's frame, then apply the robot plate's transform.
+
+    local pose = inverse(editor plate pose) × measured brick pose
+    robot goal = robot plate pose × local pose
+
+For the [bridge](walkthrough.md#work-through-a-three-brick-bridge), pillar
+A is at (0, −2, 0). Its bottom centre is 16 mm along negative Y from the
+plate origin. The robot plate's top surface is centred at (210, −60, 9.6)
+mm. With parallel plate axes, A belongs at (210, −76, 9.6) mm. Span C at
+(0, 0, 1) belongs at (210, −60, 19.2) mm. Rotating a plate also rotates
+the offset. The [frame test](../../tests/test_structure.py) exercises that case.
+
+### Why correct for support tilt?
+
+A support tilted by 1° shifts a point 9.6 mm directly above its base by
+about 9.6 × sin(1°) = **0.168 mm** sideways. That exceeds the 0.1 mm
+threshold used by [support_shift](../../robotics/assembly.py). For offset
+bricks the controller rotates the full vector to the mating point and
+averages the lateral shifts across supports.
+
+## Phase 3 · Scoring two grips
+
+Two 15.8 mm wide bricks on centres two pitches apart leave
+2 × 8 − 15.8 = **0.2 mm** between them. A finger may need more space.
+[AccessCheck](../../robotics/access.py) rejects colliding routes first.
+For each surviving grip, it measures the smallest sampled jaw clearance
+to earlier bricks during insertion, opening and lateral withdrawal.
+
+    added score in mm = min(clearance in mm, 1.0) − grip penalty
+
+Width costs 0 and length costs 0.5. Suppose two routes share the same
+earlier steps. Width with 0.3 mm clearance adds 0.3. Length with 1.4 mm
+adds 1.0 − 0.5 = 0.5 and wins. If width clearance rises to 0.8 mm,
+width wins. The planner adds these scores along each candidate route.
+
 ## Phase 3 · How far can a brick fall before detection?
 
 The assembly timestep is 0.5 ms. The grip monitor samples about every 4 ms,

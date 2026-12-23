@@ -17,9 +17,11 @@ generated order. **P** runs or pauses it. **.** still uses the manual order.
 
 [Extraction](../simulation/target.py) uses the editor to identify active bodies.
 It waits for 40 ms of low linear and angular speed, with a 0.5 s timeout.
-It reads the measured poses and active connections from MuJoCo. A loose or
-held brick cannot become a target. The snapshot keeps continuous poses and
-the actual welds separate from the geometric support graph.
+It reads measured poses and active connections from MuJoCo. Free drops can
+define a target if they settle upright on the grid with support. Held,
+fallen or unsupported bricks are rejected. The snapshot keeps actual welds
+separate from the geometric support graph. Isolated stability trials and
+robot execution still require physical connections.
 
 The origin is the centre of the plate's upper surface at the base of the
 studs. Each brick origin is the centre of its open bottom. In homogeneous

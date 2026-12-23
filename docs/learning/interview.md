@@ -96,16 +96,46 @@ Replay the same supplied order from the same initial state and log the first div
 
 </details>
 
-## Practise a one-minute project summary
+## Phase 3 · Autonomous planning
 
-Try covering the following points without reading the answers.
+<details>
+<summary>11. Why can an unwelded Space drop become a target?</summary>
 
-- **Goal.** Explain what the user builds and what the robot receives today.
-- **Engineering challenge.** Pick one failure from the [journal](journal.md) and describe the observation that changed the design.
-- **Evidence.** Quote one result with units and explain the test conditions.
-- **Boundary.** Explain what a physical experiment or an unseen target would test next.
+The editor needs a reproducible design. A settled, supported brick can
+supply its plate-relative position and yaw. The isolated stability trial
+and the robot then have to establish real simulated connections.
 
-If you can explain why the same bridge teaches us about control, constraints and the limits of simulation, you have a stronger answer than a list of libraries.
+**Follow-up.** What prevents a fallen brick from becoming a target? The
+editor checks the measured pose against the plate bounds, grid, layer
+and orientation rules. The original cursor can be far from the brick.
+
+</details>
+
+<details>
+<summary>12. How does a three-brick bridge reduce six possible orders to two?</summary>
+
+Both pillars must precede the span. Either pillar can go first. The
+[worked bridge](walkthrough.md#work-through-a-three-brick-bridge) shows
+how each contributes four studs.
+
+**Follow-up.** What if one pillar blocks the approach to the other? Check
+the alternative grip and wrist pose. If neither works, depth-first search
+can backtrack and try the opposite order.
+
+</details>
+
+<details>
+<summary>13. Why can a longer grip help even if the target yaw stays the same?</summary>
+
+The jaws occupy different space around the brick. Side-by-side 2×4 bricks
+leave only 0.2 mm between their long faces. Gripping the ends leaves that
+gap clear.
+
+**Follow-up.** Why keep the width grip? It slipped less during transport.
+The [scoring example](math.md#phase-3--scoring-two-grips) shows how
+clearance can outweigh the preference for width.
+
+</details>
 
 ## Phase 3 · Recovery
 
@@ -135,3 +165,19 @@ of generalization.
 **Why can a robot plan succeed and the replica fail?** The planner samples
 a predicted trajectory. Grip slip, support tilt and contact forces change
 during execution. Verification measures what remained after release.
+
+**Does the 90% replay establish 90% success on unseen layouts?** The
+first exposure achieved 70%. The same layouts were then used to assess
+changes. A fresh held-out set would test whether the improvement carries
+over, especially on multi-brick builds.
+
+## Practise a one-minute project summary
+
+Try covering the following points without reading the answers.
+
+- **Goal.** Explain what the user builds and what the robot receives today.
+- **Engineering challenge.** Pick one failure from the [journal](journal.md) and describe the observation that changed the design.
+- **Evidence.** Quote one result with units and explain the test conditions.
+- **Boundary.** Explain what a physical experiment or an unseen target would test next.
+
+If you can explain why the same bridge teaches us about control, constraints and the limits of simulation, you have a stronger answer than a list of libraries.

@@ -6,13 +6,14 @@ import xml.etree.ElementTree as ET
 import mujoco
 import numpy as np
 
-from planning.structure import cells
+from planning.structure import PLATE_HALF, cells
 from simulation.brick import HEIGHT, PITCH, STUD_HEIGHT, add_brick, numbers
 from simulation.connections import Connections, add_welds
 
 SAVE = Path(__file__).resolve().parents[1] / "builds" / "target.json"
 NAMES = tuple(f"brick{i}" for i in range(1, 6))
-GRID = np.array([(i+.5, j+.5) for i in range(-6, 6) for j in range(-6, 6)]) * PITCH
+INDICES = range(-PLATE_HALF, PLATE_HALF)
+GRID = np.array([(i+.5, j+.5) for i in INDICES for j in INDICES]) * PITCH
 
 
 def add_plate(world, centre=(0., 0., 0.), studs=GRID):
@@ -80,7 +81,7 @@ class Editor:
             q = self.data.qpos[7*i:7*i+7]
             if i == self.held:
                 x, y, turn = self.cursor
-                z = max((self.pose(j)[2] for j in self.placed), default=-HEIGHT)
+                z = max([-HEIGHT] + [self.pose(j)[2] for j in self.placed])
                 angle = turn*np.pi/4
                 q[:] = x*PITCH, y*PITCH, z+HEIGHT+.007, np.cos(angle), 0, 0, np.sin(angle)
             else:
@@ -101,7 +102,7 @@ class Editor:
     def move(self, x, y, turn):
         if self.held is None:
             raise ValueError("Add or pick up a brick first")
-        if any(not (-6 <= a < 6 and -6 <= b < 6) for a, b in cells(x, y, turn)):
+        if any(a not in INDICES or b not in INDICES for a, b in cells(x, y, turn)):
             raise ValueError("Edge of plate")
         self.cursor = (x, y, turn)
         self.refresh()
@@ -138,13 +139,30 @@ class Editor:
         self.selected = ids[(ids.index(self.selected)+1) % len(ids)]
         self.refresh()
 
+    def supporting(self, i):
+        """Check live contacts and bonds. A drop can move far from its cursor."""
+        mujoco.mj_forward(self.model, self.data)
+        body = self.model.body(NAMES[i]).id
+        above = {self.model.body(NAMES[j]).id for j in self.placed
+                 if self.pose(j)[2] > self.pose(i)[2] + HEIGHT/2}
+        for edge in self.links.held:
+            pair = self.links.pairs[edge]
+            if body in pair and above.intersection(pair) and self.data.eq_active[edge]:
+                return True
+        for contact in self.data.contact:
+            a, b = self.model.geom_bodyid[contact.geom]
+            if ((a == body and b in above) or (b == body and a in above)):
+                # A side contact between neighbours does not carry a load.
+                if abs(contact.frame[2]) > .5:
+                    return True
+        return False
+
     def lift(self, remove=False):
         i = self.selected
         if i is None:
             raise ValueError("No brick selected")
         if i in self.placed:
-            if any(self.pose(j)[2] > self.pose(i)[2]+HEIGHT/2 and
-                   cells(*pos) & cells(*self.placed[i]) for j, pos in self.placed.items()):
+            if self.supporting(i):
                 raise ValueError("Remove the brick above first")
             body = self.model.body(NAMES[i]).id
             for edge, pair in self.links.pairs.items():
@@ -160,20 +178,13 @@ class Editor:
         self.refresh()
 
     def layout(self):
-        if self.held is not None or not self.placed:
-            raise ValueError("Finish placing the bricks first")
-        entries = []
-        for i, (x, y, turn) in self.placed.items():
-            pose = self.pose(i)
-            layer = round(pose[2]/HEIGHT)
-            rotation = self.data.body(NAMES[i]).xmat.reshape(3, 3)
-            if (not self.attached(i) or layer < 0 or
-                    np.linalg.norm(pose[:3]-[x*PITCH, y*PITCH, layer*HEIGHT]) > .0004 or
-                    rotation[2, 2] < .9998 or abs(rotation[turn, 0]) < .9998 or
-                    np.max(abs(self.data.qvel[6*i:6*i+6])) > .02):
-                raise ValueError("Settle and connect each brick before saving")
-            entries.append([x, y, turn*90, layer])
-        return entries
+        from simulation.target import extract
+        measured = extract(self).measured
+        rows = []
+        for i in self.placed:
+            b = measured[NAMES[i]]
+            rows.append([b.x, b.y, b.yaw, b.layer])
+        return rows
 
     def save(self, path=SAVE):
         content = json.dumps({"version": 1, "placements": self.layout()}, indent=2)
@@ -186,9 +197,8 @@ class Editor:
     def instructions(self):
         """Preserve the user's exact placement order for the Phase 2 demonstration."""
         rows = self.layout()
-        if len(rows) > 3 or any(not (-4 <= a < 4 and -4 <= b < 4)
-                               for x, y, yaw, _ in rows for a, b in cells(x, y, yaw//90)):
-            raise ValueError("Robot demo supports 1-3 bricks on the central 8x8 studs")
+        if len(rows) > 3:
+            raise ValueError("Manual replay supports 1-3 bricks. Use 4 for a planned build.")
         return [(x, y, layer, yaw) for x, y, yaw, layer in rows]
 
     def load(self, path=SAVE):
@@ -236,7 +246,7 @@ def command(editor, key, path=SAVE):
         editor.lift()
     elif key == glfw.KEY_DELETE:
         editor.lift(remove=True)
-    elif key == glfw.KEY_0:
+    elif key in (glfw.KEY_0, glfw.KEY_BACKSPACE):
         editor.reset()
     elif key == glfw.KEY_ENTER:
         editor.release()
@@ -262,20 +272,24 @@ def run_editor():
     editor = Editor()
     keys = SimpleQueue()
     help_text = ("6 Add   Arrows Move   7 Rotate   Enter Press   Space Drop\n"
-                 "8 Select   9 Pick up   Del Remove   0 Reset   - Save   = Load\n"
+                 "8 Select   9 Pick up   Del Remove   Backspace/0 Reset   - Save   = Load\n"
                  "5 Plan + export   4 Run planned order   . Run manual order")
     print(help_text, flush=True)
     with mujoco.viewer.launch_passive(editor.model, editor.data, key_callback=keys.put,
                                       show_left_ui=False, show_right_ui=False) as viewer:
         with viewer.lock():
             viewer.cam.lookat[:] = [0, 0, .012]
-            viewer.cam.distance = .19
+            viewer.cam.distance = .15
             viewer.cam.azimuth = 90
             viewer.cam.elevation = -54
             viewer.opt.geomgroup[3] = 0
+        last_time = editor.data.time
         while viewer.is_running():
             start = perf_counter()
             with viewer.lock():
+                # Some viewer builds consume Backspace and reset only mjData.
+                if editor.data.time < last_time:
+                    editor.reset()
                 while not keys.empty():
                     try:
                         key = keys.get()
@@ -294,14 +308,20 @@ def run_editor():
                     viewer.opt.geomgroup[0] = 1
                 for _ in range(12):
                     editor.tick()
+                last_time = editor.data.time
                 i = editor.selected
                 info = "Empty plate"
                 if i is not None:
-                    x, y, turn = editor.cursor if editor.held is not None else editor.placed[i]
-                    state = "In hand" if editor.held is not None else "Selected"
-                    info = f"{state} #{i+1}   ({x}, {y})   {90*turn} deg"
+                    if editor.held is not None:
+                        x, y, turn = editor.cursor
+                        info = f"In hand #{i+1}   ({x}, {y})   {90*turn} deg"
+                    else:
+                        x, y = np.rint(editor.pose(i)[:2] / PITCH).astype(int)
+                        rot = editor.data.body(NAMES[i]).xmat
+                        yaw = round(np.degrees(np.arctan2(rot[3], rot[0]))) % 180
+                        info = f"Selected #{i+1}   ({x}, {y})   {yaw} deg"
                 count = sum(editor.attached(j) for j in editor.placed)
-            viewer.set_texts([(None, None, f"{info}    {count}/5 connected\n{editor.message}", ""),
+            viewer.set_texts([(None, None, f"{info}    {len(editor.placed)}/5 placed, {count} connected\n{editor.message}", ""),
                               (None, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT, help_text, "")])
             viewer.sync()
             sleep(max(0, 1/60 - (perf_counter()-start)))

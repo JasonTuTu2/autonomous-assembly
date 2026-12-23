@@ -12,13 +12,12 @@ from robotics.grasp import GRIPS
 from robotics.recovery import Fault, Issue, Recovery, check_supply
 from simulation.brick import HEIGHT, PITCH, add_brick
 from simulation.connections import Connections, add_welds
-from simulation.editor import add_plate
-from planning.structure import Brick, Target, cells, yaw_matrix
+from simulation.editor import GRID, add_plate
+from planning.structure import Brick, Target, cells, yaw_matrix, PLATE_HALF
 from robotics.verification import Tolerance, confirm
 from simulation.environment import SCENE, Simulation
 
 DEST = np.array([.21, -.06])
-GRID = np.array([(i+.5, j+.5) for i in range(-4,4) for j in range(-4,4)])*PITCH
 SUPPLY = [(.20, .05), (.245, .05), (.155, .05), (.20, .105), (.245, .105)]
 OFFSET = GRIPS["width"].offset
 PICK = .1065
@@ -66,7 +65,7 @@ class Assembly:
         self.instructions = [(*row, 90) if len(row) == 3 else tuple(row[:4]) for row in instructions]
         for x, y, level, yaw in self.instructions:
             w, h = (2, 1) if yaw == 0 else (1, 2)
-            if yaw not in (0, 90) or abs(x)+w > 4 or abs(y)+h > 4 or level not in range(5):
+            if yaw not in (0, 90) or abs(x)+w > PLATE_HALF or abs(y)+h > PLATE_HALF or level not in range(5):
                 raise ValueError("Use the central 8x8 studs, up to five layers")
         planned = Target(tuple(Brick(*row) for row in self.instructions))
         self.target = target or planned

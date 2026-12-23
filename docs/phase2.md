@@ -5,7 +5,7 @@ The [README](../README.md) has commands and controls. See also the
 
 ## 2.3 · Manual workspace
 
-The 12×12 plate is fixed. Row coordinates start at the plate centre and measure
+The fixed 8×8 plate matches the robot workspace. Row coordinates start at the plate centre and measure
 brick centres in stud pitches. A 0° brick runs along X. The editor highlights
 the selection in orange. The held brick is translucent. Five free bodies are
 preallocated because the viewer uses a compiled model. Unused bodies are
@@ -14,11 +14,13 @@ updates during editing. Once dropped, a brick is subject to physics.
 
 Enter drops the brick from 7 mm above the highest layer, allows 75 ms to settle,
 applies 0.18 N for 50 ms, then allows 60 ms to settle. Space omits the press.
-An unconnected brick cannot be saved. Select and lift it to try again.
-Removing a covered support is blocked. Reset clears only the live scene.
+A free drop can be saved once settled, upright, on-grid and supported.
+Delete checks live vertical contacts and active bonds, so a fallen brick
+can be removed even when its original drop position is occupied.
+Backspace and 0 clear only the live scene, including the selection and bonds.
 
 Saves contain [x, y, degrees, layer] records in placement order. The editor
-checks measured position, attitude, speed and attachment. Loading first
+checks measured position, attitude, speed and geometric support. Loading first
 replays the order in a separate model. A failed replay preserves the live
 build. Saving replaces the previous local target file. The robot receives
 the supplied order directly when you press the period key. This leaves the

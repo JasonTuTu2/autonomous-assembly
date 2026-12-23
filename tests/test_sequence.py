@@ -24,7 +24,7 @@ def test_backtrack_after_dead_end():
 
 def test_unsupported():
     with pytest.raises(ValueError, match="Unsupported"):
-        plan(Target((Brick(0,0,0,0), Brick(4,0,1,0))))
+        plan(Target((Brick(-2,0,0,0), Brick(2,0,1,0))))
 
 
 def test_maximum_depth():

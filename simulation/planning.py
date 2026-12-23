@@ -3,7 +3,7 @@ from time import perf_counter
 from dataclasses import replace
 
 from planning.sequence import dependencies, plan
-from planning.structure import Target
+from planning.structure import PLATE_HALF, Target
 from simulation.editor import Editor, SAVE
 from simulation.target import extract
 
@@ -26,7 +26,7 @@ class StabilityCheck:
                 self.trial.move(brick.x, brick.y, brick.yaw//90)
                 self.trial.release()
                 # Require the new brick and every earlier brick to remain seated.
-                snapshot = extract(self.trial)
+                snapshot = extract(self.trial, require_connections=True)
                 self.prefix += (brick,)
                 if snapshot.target != Target(self.prefix):
                     raise ValueError("Settled geometry changed")
@@ -69,7 +69,7 @@ def from_editor(editor, execute=False, path=TARGET_FILE, *, include_target=False
         from robotics.assembly import SUPPLY
         if len(snapshot.target.bricks) > len(SUPPLY):
             raise ValueError(f"Robot has {len(SUPPLY)} supply bricks. Use 5 for a structural plan.")
-        if any(not b.fits(4) for b in snapshot.target.bricks):
+        if any(not b.fits(PLATE_HALF) for b in snapshot.target.bricks):
             raise ValueError("Robot requires the central 8x8 studs. Use 5 to preview.")
     result = structural_plan(snapshot.target, robot=execute)
     if execute:

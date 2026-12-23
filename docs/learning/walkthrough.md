@@ -83,10 +83,10 @@ for label, steps, force in [("settle", 240, 0), ("brief", 4, -.18),
 
 The last two columns show engaged studs and lower-brick height in millimetres. The brief pulse lasts 2 ms. It leaves zero studs connected. The longer press engages eight. After 50 ms of upward force on the upper brick, the lower brick has risen about **3.93 mm**. The index 2 refers to the first free body's Z coordinate in this bench only.
 
-## 4. Trace an editor build into the robot
+## 4. Trace a manual editor build into the robot
 
 1. [Editor.release](../../simulation/editor.py) gives the brick back to physics. Enter adds a press. Space leaves the brick free.
-2. `layout` checks the live pose and connection before returning the saved representation. `instructions` converts `[1, 0, 90, 2]` to `(1, 0, 2, 90)`. Layer and yaw change places. Brick order stays the same.
+2. `layout` checks the settled poses and geometric support. Press **.** for manual replay. `instructions` converts `[1, 0, 90, 2]` to `(1, 0, 2, 90)`. Layer and yaw change places. Brick order stays the same.
 3. [Assembly.run](../../robotics/assembly.py) is a generator. Each call to `next` advances until the next `yield`, letting the viewer pause and resume the sequence.
 4. `line` uses [straight](../../robotics/motion.py) to interpolate Cartesian motion. `advance` monitors contacts during execution. `verify` rechecks every placed brick after the jaw retracts.
 
@@ -128,6 +128,106 @@ for i in range(5):
 
 The first five columns of the Jacobian correspond to the arm joints. The jaw and free brick have separate coordinates. Compare the wrist and shoulder results with the [worked torque calculation](math.md). The difference between the estimate and actuator reading is the most useful part of this experiment.
 
+## Phase 3 · Autonomous assembly planning
+
+Press **4** in the editor to build the current design. You can go straight
+from editing to planning without saving or loading. **5** previews a
+structural order and exports the target. **4** also checks whether the
+SO-101 can perform each move.
+
+### Try a free drop
+
+Run `python main.py --editor`. Press **6**, then **Space**. Let the brick
+settle. You can have one placed brick and zero connected bricks. Press
+**4** to see whether the robot can build it. The editor accepts a settled,
+upright, supported design on the shared 8×8 plate. The robot must press
+the brick and verify its connection. Autonomous builds use up to five
+supply slots. Manual **.** replay preserves your order for up to three.
+
+**−** saves the manual order to `builds/target.json`. **=** reloads it.
+**5** writes the unordered design to `builds/phase3.json`. Each save
+replaces its own file. To compare the two planning modes on that export,
+run `python main.py --plan` and then `python main.py --check`. The second
+command also screens the arm paths.
+
+### Work through a three-brick bridge
+
+Imagine you placed pillar B first, then pillar A, then the span C.
+[Target extraction](../../simulation/target.py) reads the settled brick
+poses relative to the plate and discards the placement order. Each
+horizontal grid step is 8 mm and each layer is 9.6 mm high.
+
+```text
+       ┌───────────┐
+       │     C     │       layer 1
+ ┌─────┴─────┬─────┴─────┐
+ │     A     │     B     │ layer 0
+ └───────────┴───────────┘
+      y = −2      y = +2
+```
+
+**Predict first.** Which brick must go last? Could either pillar go first?
+
+```python
+from planning.structure import Brick, Target
+from simulation.planning import structural_plan
+
+# Each pose is (x, y, layer, yaw in degrees).
+a = Brick(0, -2, 0, 90)
+b = Brick(0,  2, 0, 90)
+c = Brick(0,  0, 1, 90)
+target = Target((b, a, c))
+plan = structural_plan(target, robot=True)
+print(plan.instructions())
+```
+
+Each pillar shares four studs with C. The [dependency graph](../../planning/sequence.py)
+therefore has two arrows, A → C and B → C. Of six possible orders, only
+**A → B → C** and **B → A → C** satisfy both dependencies.
+
+The planner chooses A first even though B came first in the input.
+The fifth value in each instruction is the grip. All three use `width`.
+
+### How the planner chooses
+
+1. **Search.** Depth-first search tries one available brick at a time.
+   If no remaining move works, it backs up to the last choice and tries
+   another branch. This is called *backtracking*.
+2. **Check access and choose a grip.** [AccessCheck](../../robotics/access.py)
+   uses inverse kinematics to find joint angles along the motion from
+   pickup through withdrawal. It tests both width and length grips,
+   rejects collisions and scores jaw clearance. Width wins close calls
+   because the end grip is more prone to slipping.
+3. **Check stability.** [StabilityCheck](../../simulation/planning.py)
+   presses the proposed brick in a separate MuJoCo scene. The entire
+   partial build must stay connected and settle in the expected poses
+   before search continues.
+
+**Try it.** Run `python main.py --grip-demo` and press **P**. Watch why
+the second brick needs an end grip. A finger gripping across the width
+would have to fit into the 0.2 mm gap beside the first brick.
+
+### How the robot checks its work
+
+[Assembly.run](../../robotics/assembly.py) measures each brick again after
+transport. If the target X coordinate is 210 mm and the brick arrives at
+208.8 mm, the controller requests a +1.2 mm correction and measures again.
+After release and withdrawal, it rechecks every placed brick. A failed
+grasp can trigger a bounded retry, as the next experiment shows.
+
+Finally, [confirm](../../robotics/verification.py) compares the settled
+replica with the original target. Identical bricks can swap identities.
+Their poses must match within 0.5 mm and 1°, with valid connections and
+a stable structure. The controller checks all placed bricks after each
+withdrawal using a 1.5° limit. The stricter 1° final check and low-speed
+checks must pass at both 200 and 250 ms after the last withdrawal.
+
+**Watch the motion.** Press **P** to run or pause a build. **9** switches
+between 1× and 4× playback. In [main.py](../../main.py), look for
+`16 * playback`. Fast mode runs 64 physics steps per viewer update.
+Each step still represents 0.5 ms. **X** cancels the build and **R**
+resets it at 1×. In the editor, **9** lifts the selected brick instead.
+
 ## Phase 3 · Follow a failed grasp
 
 Run `python main.py --drop-demo` in the activated environment and press **P**.
@@ -147,17 +247,24 @@ Trace one failure through [Assembly](../../robotics/assembly.py).
 Watch the simulated timestamps in the console. The clock and the other
 bricks survive the retry. Pressing **R** explicitly starts a new world.
 
-## Phase 3 · From editor to benchmark
+### Compare two recovery decisions
 
-Press **4** to follow [from_editor](../../simulation/planning.py) through
-dependency search, sampled clearance and simulated stability checks.
-The viewer receives the target and the proposed order separately.
-[Assembly.run](../../robotics/assembly.py) executes one placement at a time.
-During final settling, [confirm](../../robotics/verification.py) compares
-the physical result to the original target.
+Run each demo with **P** and watch the terminal for the cause and action.
 
-Run **--collapse-demo** and watch the count go from two to zero. The
-checkpoint contains stale progress. The survey finds no connected
+| Command | What to look for |
+| --- | --- |
+| `python main.py --spin-demo` | The fallen brick changes yaw. The wrist turns to grip across the new width before picking it up again. |
+| `python main.py --obstacle-demo` | The post stays fixed. [Approach routing](../../robotics/routing.py) checks alternate paths in a copy of the scene before moving the empty arm. |
+
+## Phase 3 · From recovery to the benchmark
+
+Run `python main.py --collapse-demo` and press **P**. Watch the count
+go from two to zero. This demo starts after the collapse, with stale
+progress saved in a checkpoint. The survey finds no connected
 survivors. Both loose bricks must go through pickup, lift and verification
 again. The [replica tests](../../tests/test_replica.py) check that both
 bodies actually reached the transfer stage.
+
+Run `python -m benchmarks.summary` to read the three archived Phase 3
+runs. Compare them with the [dual-grip follow-up](../benchmark.md#follow-up-with-both-grip-orientations).
+Which layout became possible when the gripper could change orientation?

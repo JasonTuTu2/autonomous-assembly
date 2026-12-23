@@ -54,5 +54,6 @@ def test_reject_unfinished():
     with pytest.raises(ValueError):
         extract(e)
     e.release(False)
+    assert extract(e).welds == ()
     with pytest.raises(ValueError, match="loose"):
-        extract(e)
+        extract(e, require_connections=True)

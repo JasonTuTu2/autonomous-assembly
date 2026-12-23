@@ -76,9 +76,14 @@ These are supplied construction orders. A terminal message reports each stage.
 
 Try **6 → 7 → Enter**, then **6 → Enter** for a stack with both long axes along Y.
 Press **-** to save, then **.** to open the robot scene and **P** to run.
-The editor supports five bricks on 12×12 studs. Manual **.** replay keeps
-your placement order and its three-brick limit. Use **4** for autonomous
-planning with up to five bricks on the central 8×8 studs.
+The editor and robot share an 8×8 plate. Manual **.** replay keeps your
+placement order and its three-brick limit. Use **4** for autonomous
+planning with up to five bricks.
+
+A **Space** drop can be saved and planned once it settles upright on the
+grid with support. The connected count shows physical bonds. It can be
+lower than the placed count. **Delete** removes the selected fallen brick
+directly. Use **8** to cycle to it if you have selected another brick.
 
 | Editor key | Action |
 |---|---|
@@ -87,7 +92,8 @@ planning with up to five bricks on the central 8×8 studs.
 | 7 | Rotate by 90° |
 | Enter / Space | Press into place / drop freely |
 | 8 / 9 | Cycle selection / lift selected brick for editing |
-| Delete / 0 | Remove selected brick / reset workspace |
+| Delete | Remove the selected brick unless it supports another |
+| Backspace or 0 | Clear the workspace and start again with 6 |
 | - / = | Save to builds/target.json / load that file |
 | 5 | Preview a structural plan and export the unordered target |
 | 4 | Open the robot scene with the planner's order |
