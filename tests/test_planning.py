@@ -43,8 +43,7 @@ def test_bounds_are_separate():
         from_editor(editor, execute=True)
     tower = build([(0,0,i%2) for i in range(5)])
     assert len(plan(extract(tower).target, StabilityCheck()).order) == 5
-    with pytest.raises(ValueError, match="supply"):
-        from_editor(tower, execute=True)
+    assert len(from_editor(tower, execute=True)) == 5
 
 
 def test_trial_handles_a_changed_branch():

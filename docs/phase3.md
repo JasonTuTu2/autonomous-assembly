@@ -101,20 +101,63 @@ of failure does not restart the 60 simulated second placement deadline.
 | Residual horizontal error above 0.25 mm | Measure again and correct at 6 mm/s. Reject errors above 2 mm. |
 | No connection after release | Only regrip a level, settled brick within 0.25 mm laterally and 0.3 mm vertically. If still loose, lift slightly and repeat insertion at 4 mm/s. |
 | Unexpected contact during empty pickup descent | Stop. Check the current pose for persistent contact, settle and verify, then screen a vertical retreat before trying again. Halt during other motions or if blocked. |
-| Earlier brick moves during empty descent | Allow a small connected displacement to settle for 250 ms. Require the complete prefix to pass again before retreat and fresh pickup planning. A broken support or persistent shift halts the build. |
+| Earlier brick moves during empty descent | Allow a small connected displacement to settle for 250 ms. Require the complete prefix to pass again before retreat and fresh pickup planning. A detached brick triggers a survey when the arm is empty. A persistent shift in a connected support halts the build. |
 | Press load above 4 N, stalled clock, tracking timeout, invalid state or operator cancellation | Latch a stop. **P** cannot resume an abandoned trajectory. **R** resets the scene. |
 
 Run the [fault tests](../tests/test_recovery.py) with
 `python -m pytest -q -s tests/test_recovery.py` in the project environment.
 The drop demo applies opening torque to the jaw. The contact and disturbance
-tests inject sensor readings to isolate the recovery logic. They do not
-establish that the arm can escape a physical jam or repair a collapsed tower.
+tests inject sensor readings to isolate the recovery logic. Separate tests cover static obstacles, spinning drops and a post-collapse checkpoint.
 
-## Remaining work
+### Three more recovery cases
 
-Execution currently covers three supply slots, the central 8×8 studs and
-one top-down grasp family. Larger targets up to five bricks can be checked
-structurally. Replanning after a disturbance is limited to recalculating
-the next motions with intact supports. Independent final target matching
-and the unseen-build benchmark remain open. The existing per-placement
-check uses 0.5 mm and 1.5°. The Phase 3 goal is 1°.
+**Rotated drop.** For an upright brick, the gripper yaw is the measured
+long-axis yaw modulo 180° minus 90°. The pickup offset rotates with the
+jaw. Once above the destination, the wrist turns by the difference between
+the pickup and placement orientations. The [spin demo](../simulation/drop_demo.py)
+adds a short torque during free fall. In one run the brick settled at 147°
+and the arm returned it to 90°. Sideways and upside-down bricks still
+need a separate righting operation.
+
+**Persistent obstruction.** [Approach routing](../robotics/routing.py)
+checks the current scene before moving an empty arm. If the direct route
+collides, it screens higher or lateral waypoints and a base-pan detour.
+The post remains fixed throughout the demonstration. Unknown sustained
+physical contact, a blocked grasp or an obstructed loaded transfer still
+requires a stop. Detection during actual contact remains active.
+
+**Collapsed build.** With an empty arm during pickup approach, withdrawal
+or final settling, the supervisor can survey detached pieces. A newly
+disconnected last brick still seated within the insertion tolerances can
+be pressed again by reversing the withdrawal. For scattered pieces, wait
+600 ms, verify the survivors and rebuild missing placements in dependency
+order. Reject buried supports, attached clumps, tipped pieces, blocked jaws
+and pieces outside the pickup regions. The [checkpoint](../simulation/repair_demo.py)
+initializes two loose bricks and a stale completion count. It tests rebuilding
+after collapse. It does not simulate the impact that caused the collapse.
+No recovery action resets the world or writes a body pose.
+
+### 3.11 · Compare the finished replica
+
+The autonomous editor hands off both the unordered target and the generated
+order. [Verification](../robotics/verification.py) computes measured poses in
+the destination plate frame and evaluates all assignments of physical bodies
+to target poses. Half turns are equivalent. The worst normalized angular or
+position error determines the best assignment. Each live weld must join a
+permitted support pair with the expected stud count, and every brick must
+reach the plate through active welds. A bridge may have two geometric
+supports even when the solver only needs one weld to the span.
+
+After retraction, simulate 250 ms more under gravity. At 200 and 250 ms,
+require a matching replica and quiet bodies below 1 mm/s and 0.02 rad/s.
+Autonomous verification uses `Tolerance(mm=.5, degrees=1.)`. The distance
+limit applies to all three dimensions. Supplied Phase 2 demonstrations
+retain 1.5°. Intermediate placement checks still enforce 0.5 mm and 1.5°.
+These are simulation checks over a short window.
+
+### 3.12 · Test unseen targets
+
+See the [benchmark report](benchmark.md) for the frozen targets, first
+evaluation, repeat measurements and remaining failures. Five supply slots
+are available. Accessibility, load, seating and final pose checks can still
+reject a target within the nominal workspace.

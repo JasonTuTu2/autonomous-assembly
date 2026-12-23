@@ -282,7 +282,7 @@ def run_editor():
                         if key in (ord("4"), ord("5")):
                             from simulation.planning import from_editor
                             viewer.opt.geomgroup[key-ord("0")] = 0
-                            instructions = from_editor(editor, execute=key == ord("4"))
+                            instructions = from_editor(editor, execute=key == ord("4"), include_target=True)
                             if instructions is not None:
                                 return instructions
                             continue

@@ -64,7 +64,7 @@ def test_persistent_fault(issue):
 
 
 def test_limits_and_unusable_supply():
-    trial = Assembly()
+    trial = Assembly([(0,0,0), (0,0,1), (0,0,2)])
     trial.active = trial.sim.model.body("part0").id
     trial.sim.data.body("part0").xpos[1] = -.06
     with pytest.raises(Fault, match="pickup area"):

@@ -78,3 +78,26 @@ The [recovery tests](../../tests/test_recovery.py) also disable a weld
 during release. The simulated connection manager now discards stale entries
 when MuJoCo reports the weld inactive. Otherwise a disconnected brick could
 look connected to the controller.
+
+## Phase 3 · Two ways to miss a placement
+
+A development stack showed about 0.02° tilt on the first brick under load,
+then approximately 0.57° after withdrawal. An apparently flat press could
+still leave a tilted support. Faster insertion hit the 4 N cutoff in several
+trials. Changing the jaw torque and pickup height did little for the tilt.
+
+A small lateral movement during compression helped. Applying 0.2 mm at
+every layer produced 0.69 mm error on the development tower. Applying it
+only at the first brick-on-brick interface gave 0.397 mm and 0.993°. The
+controller uses that adjustment for a single parallel support. The change
+also let the scattered two-brick checkpoint pass at about 0.74°. These are
+empirical simulator settings. See the [benchmark](../benchmark.md) for
+how well the change generalized.
+
+### Clearance during withdrawal
+
+The moving jaw struck a lower brick when opening over a perpendicular
+support. In a centred development pair, 0.08 and 0.09 rad openings hit
+the support during clearance. Both 0.06 and 0.07 rad succeeded. The planner
+and controller now use 0.06 rad for a purely crossed support. The other
+placements still use 0.09 rad.

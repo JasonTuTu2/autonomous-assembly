@@ -8,10 +8,11 @@ from simulation.brick import HEIGHT, PITCH
 
 
 class AccessCheck:
-    def __init__(self, count):
-        if count > len(SUPPLY):
+    def __init__(self, count, supply=SUPPLY):
+        self.supply = supply
+        if count > len(supply):
             raise ValueError(f"Robot has {len(SUPPLY)} supply bricks. Use 5 for a structural plan.")
-        self.model = scene([f"part{i}" for i in range(count)])
+        self.model = scene([f"part{i}" for i in range(count)], supply)
         self.data = mujoco.MjData(self.model)
         self.kin = Kinematics(self.model)
         self.ends = {(): np.zeros(6)}
@@ -37,7 +38,7 @@ class AccessCheck:
                 supports.add(m.body(f"part{j}").id)
         q = self.ends[prefix[:-1]].copy()
         part = d.joint(f"part{i}").qpos
-        source = np.array(SUPPLY[i]) - [OFFSET, 0]
+        source = np.array(self.supply[i]) - [OFFSET, 0]
         side = np.array([1., 0]) if b.yaw else np.array([0., -1])
         dest = DEST + np.array([b.x, b.y])*PITCH - OFFSET*side
         # Account for measured slip during transport in the nominal seated grasp.
@@ -100,7 +101,10 @@ class AccessCheck:
             dest += (OFFSET-carry_offset)*side
             line("align", np.r_[dest, z+.005], True, yaw)
             line("insertion", np.r_[dest, z], True, yaw)
-            sweep("release", np.r_[q[:5], .09])
+            crossed = b.layer and not any(
+                prior.layer == b.layer-1 and prior.yaw == b.yaw and prior.footprint & b.footprint
+                for prior in prefix[:-1])
+            sweep("release", np.r_[q[:5], .06 if crossed else .09])
             line("clear", np.r_[dest-.001*side, z], False, yaw)
             line("retraction", np.r_[dest-.001*side, .158], False, yaw)
         except ValueError as exc:

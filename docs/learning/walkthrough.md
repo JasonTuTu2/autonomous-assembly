@@ -146,3 +146,18 @@ Trace one failure through [Assembly](../../robotics/assembly.py).
 
 Watch the simulated timestamps in the console. The clock and the other
 bricks survive the retry. Pressing **R** explicitly starts a new world.
+
+## Phase 3 · From editor to benchmark
+
+Press **4** to follow [from_editor](../../simulation/planning.py) through
+dependency search, sampled clearance and simulated stability checks.
+The viewer receives the target and the proposed order separately.
+[Assembly.run](../../robotics/assembly.py) executes one placement at a time.
+During final settling, [confirm](../../robotics/verification.py) compares
+the physical result to the original target.
+
+Run **--collapse-demo** and watch the count go from two to zero. The
+checkpoint contains stale progress. The survey finds no connected
+survivors. Both loose bricks must go through pickup, lift and verification
+again. The [replica tests](../../tests/test_replica.py) check that both
+bodies actually reached the transfer stage.

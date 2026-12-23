@@ -120,3 +120,18 @@ regripping. An overload ends the current attempt.
 **How do you know the retry actually worked?** Inspect the event sequence,
 the continuously advancing clock, and the final measured poses and active
 connections. A retry counter alone only proves that a handler ran.
+
+## Phase 3 · Evaluating a replica
+
+**Why can a bridge pass with a different set of welds?** The support
+geometry determines valid neighbours. Multiple spanning trees can connect
+those neighbours to the plate without redundant solver constraints.
+
+**Why report a first run and a replay separately?** After inspecting errors
+from a target, that target is familiar. A replay measures whether a change
+helped on the same examples. New unseen targets give a separate estimate
+of generalization.
+
+**Why can a robot plan succeed and the replica fail?** The planner samples
+a predicted trajectory. Grip slip, support tilt and contact forces change
+during execution. Verification measures what remained after release.

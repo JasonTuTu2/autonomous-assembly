@@ -68,3 +68,15 @@ A second press is only attempted when a released brick is still close to
 its target and level. A jam that exceeds the force limit latches a stop.
 The same symptom of a missing connection can therefore lead to different
 actions depending on the measured load and pose.
+
+## Phase 3 · Match the target independently
+
+The [verifier](../../robotics/verification.py) accepts either assignment
+of identical bricks. A half turn preserves a 2×4 brick's geometry. A
+quarter turn changes its occupied studs. At five bricks, checking 120
+assignments keeps the implementation small enough to audit.
+
+Welding every touching pair can create redundant constraints around a
+bridge. Check each active weld against the target support graph, including
+stud count, and require a path to the plate for every brick. This permits
+different valid spanning trees for the same structure.

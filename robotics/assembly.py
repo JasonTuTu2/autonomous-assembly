@@ -7,16 +7,18 @@ import numpy as np
 from robotics.controller import Controller
 from robotics.kinematics import Kinematics
 from robotics.motion import straight
+from robotics.routing import approach, clear
 from robotics.recovery import Fault, Issue, Recovery, check_supply
 from simulation.brick import HEIGHT, PITCH, add_brick
 from simulation.connections import Connections, add_welds
 from simulation.editor import add_plate
-from planning.structure import cells, yaw_matrix
+from planning.structure import Brick, Target, cells, yaw_matrix
+from robotics.verification import Tolerance, confirm
 from simulation.environment import SCENE, Simulation
 
 DEST = np.array([.21, -.06])
 GRID = np.array([(i+.5, j+.5) for i in range(-4,4) for j in range(-4,4)])*PITCH
-SUPPLY = [(.20, .05), (.245, .05), (.155, .05)]
+SUPPLY = [(.20, .05), (.245, .05), (.155, .05), (.20, .105), (.245, .105)]
 OFFSET = .0035
 PICK = .1065
 OPEN = .22
@@ -32,7 +34,7 @@ SEQUENCES = {
 }
 
 
-def scene(names):
+def scene(names, supply=SUPPLY, obstacles=()):
     root = ET.parse(SCENE).getroot()
     include = root.find("include")
     robot = ET.parse(SCENE.parent/include.get("file")).getroot()
@@ -43,32 +45,44 @@ def scene(names):
             root.insert(0, child)
     root.find("option").attrib.update(timestep=".0005", cone="elliptic", impratio="5")
     world = root.findall("worldbody")[-1]
+    for centre, half_size in obstacles:
+        ET.SubElement(world, "geom", type="box", pos=" ".join(map(str, centre)),
+                      size=" ".join(map(str, half_size)), rgba=".6 .2 .1 1")
     add_plate(world, (*DEST, HEIGHT), GRID)
-    for name, xy in zip(names, SUPPLY):
+    for name, xy in zip(names, supply):
         add_brick(world, name, (*xy, .0001), np.pi/2)
     add_welds(root, ("plate", *names))
     return mujoco.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"))
 
 
 class Assembly:
-    def __init__(self, instructions=((0, 0, 0),)):
-        if not 1 <= len(instructions) <= len(SUPPLY):
-            raise ValueError("One to three supply bricks required")
+    def __init__(self, instructions=((0, 0, 0),), *, target=None, supply=SUPPLY, tolerance=None, obstacles=()):
+        if not 1 <= len(instructions) <= min(len(supply), 5):
+            raise ValueError("One to five supply bricks required")
         self.instructions = [(*row, 90) if len(row) == 3 else tuple(row) for row in instructions]
         for x, y, level, yaw in self.instructions:
             w, h = (2, 1) if yaw == 0 else (1, 2)
-            if yaw not in (0, 90) or abs(x)+w > 4 or abs(y)+h > 4 or level not in range(3):
-                raise ValueError("Use the central 8x8 studs, up to three layers")
+            if yaw not in (0, 90) or abs(x)+w > 4 or abs(y)+h > 4 or level not in range(5):
+                raise ValueError("Use the central 8x8 studs, up to five layers")
+        planned = Target(tuple(Brick(*row) for row in self.instructions))
+        self.target = target or planned
+        self.tolerance = tolerance or (Tolerance() if target is not None else Tolerance(.5, 1.5))
         self.names = tuple(f"part{i}" for i in range(len(instructions)))
-        self.sim = Simulation(scene(self.names))
+        self.initial = (self.names, tuple(self.instructions))
+        self.sim = Simulation(scene(self.names, supply, obstacles))
         self.kin = Kinematics(self.sim.model)
         self.robot = Controller(self.sim, mujoco.MjModel.from_xml_path(str(SCENE)))
         self.reset()
 
     def reset(self):
         self.sim.reset()
+        self.names, rows = self.initial
+        self.instructions = list(rows)
         m = self.sim.model
         self.sim.jaw_limit = TORQUE
+        self.last_seat = None
+        self.release_gap = .09
+        self.result = None
         self.phase = "ready"
         self.recovery = Recovery()
         self.deadline = np.inf
@@ -162,6 +176,8 @@ class Assembly:
                 self.last_contact = d.time
             elif d.time-self.last_contact > .016:
                 raise Fault(Issue.DROP, "Lost grip during motion")
+        if self.phase == "survey":
+            return
         # Allow small elastic motion during seating. Never continue on a broken base.
         for j in range(self.completed):
             part = d.body(self.names[j])
@@ -171,7 +187,7 @@ class Assembly:
             if not self.links.connected(self.plate, part.id):
                 raise Fault(Issue.DISTURBED, f"Previously placed brick {j+1} detached")
             if (np.linalg.norm(part.xpos-target) > .001
-                    or np.trace(rotation) < 1+2*np.cos(np.deg2rad(4))):
+                    or rotation[2,2]+abs(rotation[0,0]+rotation[1,1]) < 1+2*np.cos(np.deg2rad(4))):
                 if self.phase == "settle" and np.linalg.norm(part.xpos-target) < .002:
                     continue
                 raise Fault(Issue.DISTURBED, f"Previously placed brick {j+1} moved or detached")
@@ -199,7 +215,7 @@ class Assembly:
             target = np.r_[DEST + np.array([x, y])*PITCH, (level+1)*HEIGHT]
             error = np.linalg.norm(target - part.xpos)*1000
             rot = part.xmat.reshape(3, 3)
-            trace = rot[1, 0]-rot[0, 1]+rot[2, 2] if yaw else np.trace(rot)
+            trace = rot[2, 2] + abs(rot[1, 0]-rot[0, 1] if yaw else rot[0, 0]+rot[1, 1])
             angle = np.rad2deg(np.arccos(np.clip((trace-1)/2, -1, 1)))
             if not self.links.connected(self.plate, part.id):
                 raise Fault(Issue.CONNECTION if i == count-1 else Issue.DISTURBED,
@@ -220,14 +236,20 @@ class Assembly:
             self.allowed[finger, :] = self.allowed[:, finger] = False
             self.allowed[finger, self.active] = self.allowed[self.active, finger] = True
         self.phase = "approach"
-        source = check_supply(self) - [OFFSET, 0]
+        centre = check_supply(self)
+        part = self.sim.data.body(self.active)
+        angle = np.arctan2(part.xmat[3], part.xmat[0])
+        roll = angle % np.pi - np.pi/2
+        if abs(roll) < .01:
+            roll = 0.
+        source = centre - OFFSET*np.array([np.cos(roll), np.sin(roll)])
         side = np.array([1., 0.]) if yaw else np.array([0., -1.])
         destination = DEST + np.array([x, y])*PITCH - OFFSET*side
-        q = self.kin.vertical(np.r_[source, .158], r.positions[:5])
-        r.move(np.r_[q, OPEN])
+        q = self.kin.vertical(np.r_[source, .158], r.positions[:5], roll)
+        r.start(approach(self, np.r_[q, OPEN], source, roll))
         yield from self.advance()
-        current = check_supply(self) - [OFFSET, 0]
-        if np.linalg.norm(current - source) > .0005:
+        current = check_supply(self)
+        if np.linalg.norm(current - centre) > .0005:
             raise Fault(Issue.GRASP, "Supply moved during approach")
         yield from self.line("descend", source, PICK)
         self.phase = "close"
@@ -238,10 +260,11 @@ class Assembly:
         self.check_grip()
         yield from self.line("transfer", destination, .158)
         self.check_grip()
-        if yaw == 0:
+        turn = (0. if yaw else -np.pi/2) - roll
+        if abs(turn) > 1e-6:
             self.phase = "rotate"
             goal = self.sim.data.ctrl.copy()
-            goal[4] -= np.pi/2
+            goal[4] += turn
             r.move(goal)
             yield from self.advance()
             self.check_grip()
@@ -276,25 +299,34 @@ class Assembly:
         depth = PICK+height+.005 + height - part.xpos[2]
         if abs(depth - PICK - height) > .004:
             raise Fault(Issue.DROP, "Excessive vertical slip")
-        yield from self.line("seat", destination, depth-.0004, .01)
+        # First brick-on-brick interface. Compensate jaw-induced roll during
+        # compression. Do not accumulate this bias up the tower or on bridges.
+        parallel = any(sl == layer-1 and angle == yaw and
+                       cells(x, y, yaw//90) & cells(sx, sy, angle//90)
+                       for sx, sy, sl, angle in self.instructions[:i])
+        self.release_gap = .06 if supports and not parallel else .09
+        bias = .0002*side if layer == 1 and len(supports) == 1 and parallel else 0.
+        yield from self.line("seat", destination+bias, depth-.0004, .01)
         self.phase = "release"
         r.gripping = False
         # A full opening here hits neighbouring studs. Clear the fixed jaw first.
-        yield from self.jaw(.09)
+        yield from self.jaw(self.release_gap)
         while not self.links.connected(self.plate, self.active):
             yield from self.retry_seat(part, target, height, destination, depth)
         destination = destination - .001*side
         yield from self.line("clear", destination, depth-.0004, .012)
         yield from self.line("retract", destination, .158)
+        self.last_seat = (target, height, destination, depth, side)
         self.verify(i+1)
 
-    def retry_seat(self, part, target, height, destination, depth):
+    def retry_seat(self, part, target, height, destination, depth, *, counted=False):
         fault = Fault(Issue.CONNECTION, "Released without a stable connection")
         if (np.linalg.norm(part.xpos[:2]-target) > .00025
                 or abs(part.xpos[2]-height) > .0003 or part.xmat[8] < .9998
                 or np.linalg.norm(part.cvel) > .02):
             raise Fault(Issue.CONNECTION, "Loose placement outside safe re-press envelope")
-        self.recovery.retry(self, fault, "regrip and repeat a bounded press")
+        if not counted:
+            self.recovery.retry(self, fault, "regrip and repeat a bounded press")
         self.robot.gripping = True
         self.phase = "seat"
         yield from self.jaw(-.025)
@@ -307,7 +339,7 @@ class Assembly:
             yield from self.line("seat", destination, depth-.0004, .004)
         self.phase = "release"
         self.robot.gripping = False
-        yield from self.jaw(.09)
+        yield from self.jaw(self.release_gap)
 
     def recover_pick(self, fault):
         r = self.robot
@@ -335,15 +367,8 @@ class Assembly:
         origin = self.kin.forward(xy[:5], np.eye(4))[:3, 3]
         if origin[2] < .157:
             path = straight(self.kin, xy, np.r_[origin[:2], .158], self.robot.dt, .045)
-            m = self.sim.model
-            probe = mujoco.MjData(m)
-            probe.qpos[:] = self.sim.data.qpos
-            for q in [*path[::10], path[-1]]:
-                probe.qpos[:6] = q
-                mujoco.mj_fwdPosition(m, probe)
-                if any(a not in self.bench or b not in self.bench
-                       for a, b in m.geom_bodyid[probe.contact.geom]):
-                    raise Fault(Issue.COLLISION, "Upward retreat obstructed")
+            if not clear(self, path):
+                raise Fault(Issue.COLLISION, "Upward retreat obstructed")
             self.phase = "retreat"
             self.robot.start(path)
             yield from self.advance()
@@ -375,23 +400,80 @@ class Assembly:
             self.verify(self.completed)
         yield from self.retreat()
 
+    def fallen(self):
+        return [i for i in range(self.completed)
+                if not self.links.connected(self.plate, self.sim.model.body(self.names[i]).id)]
+
+    def rebuild(self, fault):
+        """Preserve verified survivors and reconstruct the missing subsequence."""
+        if self.robot.gripping or self.phase not in ("approach", "descend", "stability", "retract"):
+            raise fault
+        if (self.phase == "stability" and self.last_seat is not None
+                and self.fallen() == [self.completed-1]):
+            target, height, cleared, depth, side = self.last_seat
+            part = self.sim.data.body(self.names[-1])
+            if (np.linalg.norm(part.xpos[:2]-target) <= .00025
+                    and abs(part.xpos[2]-height) <= .0003 and part.xmat[8] >= .9998
+                    and np.linalg.norm(part.cvel) <= .02):
+                # A loose top brick can remain seated on the studs. Reverse the
+                # just-completed withdrawal instead of treating it as table stock.
+                self.completed -= 1
+                self.recovery.retry(self, fault, "return to a detached but seated top brick")
+                destination = cleared + .001*side
+                yield from self.line("return", cleared, depth-.0004, .04)
+                yield from self.line("seat", destination, depth-.0004, .01)
+                if not self.links.connected(self.plate, self.active):
+                    yield from self.retry_seat(part, target, height, destination, depth, counted=True)
+                yield from self.line("clear", cleared, depth-.0004, .012)
+                yield from self.line("retract", cleared, .158)
+                self.verify(len(self.names))
+                return
+        self.robot.stop()
+        self.recovery.retry(self, fault, "survey collapse and rebuild detached placements")
+        self.phase = "survey"
+        yield from self.advance(.6)
+        missing = self.fallen()
+        kept = [j for j in range(self.completed) if j not in missing]
+        if not missing:
+            raise fault
+        # Keep the original dependency order among both survivors and repairs.
+        for j in kept:
+            x, y, z, yaw = self.instructions[j]
+            if any(l+1 == z and cells(x, y, yaw//90) & cells(a, b, r//90)
+                   for a, b, l, r in (self.instructions[k] for k in missing)):
+                raise Fault(Issue.DISTURBED, "Survivor obstructs a missing support")
+        order = kept + missing + list(range(self.completed, len(self.names)))
+        self.names = tuple(self.names[k] for k in order)
+        self.instructions = [self.instructions[k] for k in order]
+        self.completed = len(kept)
+        if kept:
+            self.verify(len(kept))
+        for name in self.names[len(kept):len(kept)+len(missing)]:
+            self.active = self.sim.model.body(name).id
+            check_supply(self)
+        yield from self.retreat()
+
     def run(self):
         if self.recovery.terminal:
             raise RuntimeError("Reset required after a terminal failure")
         try:
-            for i in range(len(self.instructions)):
-                self.deadline = self.sim.data.time + 60.
-                while True:
-                    try:
-                        yield from self.place(i)
+            self.deadline = self.sim.data.time + 60.
+            while True:
+                try:
+                    if self.completed == len(self.instructions):
+                        yield from confirm(self)
                         break
-                    except Fault as fault:
-                        if fault.issue in (Issue.GRASP, Issue.DROP):
-                            yield from self.recover_pick(fault)
-                        elif fault.issue in (Issue.COLLISION, Issue.DISTURBED):
-                            yield from self.recover_empty(fault)
-                        else:
-                            raise
+                    yield from self.place(self.completed)
+                    self.deadline = self.sim.data.time + 60.
+                except Fault as fault:
+                    if fault.issue in (Issue.GRASP, Issue.DROP):
+                        yield from self.recover_pick(fault)
+                    elif fault.issue == Issue.DISTURBED and self.fallen():
+                        yield from self.rebuild(fault)
+                    elif fault.issue in (Issue.COLLISION, Issue.DISTURBED):
+                        yield from self.recover_empty(fault)
+                    else:
+                        raise
             self.phase = "verified"
         except (RuntimeError, ValueError) as exc:
             fault = exc if isinstance(exc, Fault) else Fault(Issue.MOTION, str(exc))

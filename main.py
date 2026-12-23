@@ -57,6 +57,9 @@ def main():
                        help="Check structural stability and sampled robot paths")
     modes.add_argument("--assembly", choices=SEQUENCES, help="Run supplied LEGO instructions")
     modes.add_argument("--drop-demo", action="store_true", help="Force a drop during the first lift")
+    modes.add_argument("--spin-demo", action="store_true", help="Spin a falling brick during pickup")
+    modes.add_argument("--obstacle-demo", action="store_true", help="Route around a fixed post")
+    modes.add_argument("--collapse-demo", action="store_true", help="Resume from a scattered tower checkpoint")
     args = parser.parse_args()
     if args.plan is not None or args.check is not None:
         from pathlib import Path
@@ -75,10 +78,20 @@ def main():
         instructions = run_editor()
         if instructions is None:
             return
-        assembly = Assembly(instructions)
-    elif args.drop_demo:
+        if isinstance(instructions, tuple):
+            rows, target = instructions
+            assembly = Assembly(rows, target=target)
+        else:
+            assembly = Assembly(instructions)
+    elif args.drop_demo or args.spin_demo:
         from simulation.drop_demo import drop_demo
         assembly = Assembly()
+    elif args.obstacle_demo:
+        from simulation.repair_demo import obstacle_scene
+        assembly = obstacle_scene()
+    elif args.collapse_demo:
+        from simulation.repair_demo import tower_scene, scattered_checkpoint
+        assembly = tower_scene()
     elif args.assembly:
         assembly = Assembly(SEQUENCES[args.assembly])
     if args.bricks:
@@ -89,7 +102,11 @@ def main():
     robot = trial.robot if trial else Controller(sim)
 
     def start_trial():
-        return drop_demo(trial) if args.drop_demo else trial.run()
+        if args.drop_demo or args.spin_demo:
+            return drop_demo(trial, spin=args.spin_demo)
+        if args.collapse_demo:
+            scattered_checkpoint(trial)
+        return trial.run()
 
     sequence = start_trial() if trial else None
     keys = SimpleQueue()

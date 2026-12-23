@@ -44,14 +44,14 @@ class Recovery:
         self.terminal = False
 
     def record(self, trial, fault, action):
-        event = Event(round(trial.sim.data.time, 4), trial.completed+1, trial.phase,
+        event = Event(round(trial.sim.data.time, 4), min(trial.completed+1, len(trial.names)), trial.phase,
                       fault.issue, action, str(fault))
         self.events.append(event)
         print(f"{event.seconds:.3f}s brick {event.brick} {event.phase} | "
               f"{event.detail} | {action}", flush=True)
 
     def retry(self, trial, fault, action):
-        key = trial.completed
+        key = trial.names[min(trial.completed, len(trial.names)-1)]
         if fault.issue not in (Issue.GRASP, Issue.DROP, Issue.ALIGN, Issue.CONNECTION,
                                Issue.COLLISION, Issue.DISTURBED):
             raise fault
@@ -80,10 +80,14 @@ def check_supply(trial):
     part = d.body(trial.active)
     x, y, z = part.xpos
     rot = part.xmat.reshape(3, 3)
-    if not (.14 <= x <= .26 and .025 <= y <= .115 and abs(z) < .0003):
+    on_bench = .14 <= x <= .26 and .025 <= y <= .115
+    # Also admit fallen bricks fully clear of the build plate.
+    on_bench |= .13 <= x <= .29 and -.15 <= y < .025 and (
+        x <= .145 or x >= .275 or y <= -.125)
+    if not (on_bench and abs(z) < .0003):
         raise Fault(Issue.SUPPLY, "Outside the pickup area or off the table")
-    if rot[2, 2] < .99985 or abs(rot[1, 0]) < .99985:
-        raise Fault(Issue.SUPPLY, "Tipped or rotated supply")
+    if rot[2, 2] < .99985:
+        raise Fault(Issue.SUPPLY, "Tipped supply")
     if np.linalg.norm(part.cvel) > .02:
         raise Fault(Issue.SUPPLY, "Supply still moving")
     for other in trial.parts - {trial.active}:

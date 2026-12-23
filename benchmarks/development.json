@@ -1,0 +1,5 @@
+[
+{"name": "single-1", "group": "positive", "poses": [[0, 0, 0, 90]], "supply": [0]},
+{"name": "tower-2", "group": "positive", "poses": [[0, 0, 1, 90], [0, 0, 2, 90], [0, 0, 0, 90]], "supply": [1, 0, 2]},
+{"name": "bridge-3", "group": "positive", "poses": [[0, -2, 0, 90], [0, 2, 0, 90], [0, 0, 1, 90]], "supply": [0, 1, 2]}
+]

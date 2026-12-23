@@ -36,13 +36,14 @@ class StabilityCheck:
         return None
 
 
-def structural_plan(target, *, robot=False):
+def structural_plan(target, *, robot=False, supply=None):
     start = perf_counter()
     graph = dependencies(target)
     stable = StabilityCheck()
     if robot:
         from robotics.access import AccessCheck
-        access = AccessCheck(len(target.bricks))
+        from robotics.assembly import SUPPLY
+        access = AccessCheck(len(target.bricks), SUPPLY if supply is None else supply)
         result = plan(target, lambda prefix: access(prefix) or stable(prefix))
     else:
         result = plan(target, stable)
@@ -57,7 +58,7 @@ def structural_plan(target, *, robot=False):
     return result
 
 
-def from_editor(editor, execute=False, path=TARGET_FILE):
+def from_editor(editor, execute=False, path=TARGET_FILE, *, include_target=False):
     snapshot = extract(editor)
     if execute:
         from robotics.assembly import SUPPLY
@@ -67,6 +68,8 @@ def from_editor(editor, execute=False, path=TARGET_FILE):
             raise ValueError("Robot requires the central 8x8 studs. Use 5 to preview.")
     result = structural_plan(snapshot.target, robot=execute)
     if execute:
+        if include_target:
+            return result.instructions(), snapshot.target
         return result.instructions()
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(".tmp")

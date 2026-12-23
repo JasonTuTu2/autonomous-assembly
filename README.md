@@ -25,8 +25,8 @@ To recheck the exported target without opening a window, run
     .\.venv\Scripts\python.exe main.py --plan
     .\.venv\Scripts\python.exe main.py --check
 
-Structural checks cover up to five bricks. Robot execution still uses three
-supply positions and the central 8×8 studs. The first command checks support and
+Autonomous plans support one to five bricks. The arm uses five supply
+positions and the central 8×8 studs. The first command checks support and
 settling. The second adds sampled robot paths. Motion can still fail during execution.
 
 ### Watch the arm recover a drop
@@ -38,7 +38,15 @@ Watch the brick fall, then follow the terminal as the arm inspects the supply
 area, retreats and picks up the same brick. **R** resets the demonstration.
 **X** cancels an assembly and requires a reset. Automatic retries are limited
 to two per brick and four per build.
-See [Phase 3 progress](docs/phase3.md).
+Try these additional simulations with **P** to start and **R** to reset.
+
+| Command after `main.py` | What to watch |
+| --- | --- |
+| `--spin-demo` | An applied torque spins the dropped brick. The arm turns its wrist to pick it up. |
+| `--obstacle-demo` | The arm pans around a fixed post before folding toward the pickup. |
+| `--collapse-demo` | A checkpoint says a tower is complete. Both bricks are scattered. The arm surveys and rebuilds. |
+
+See [Phase 3](docs/phase3.md) for recovery limits and [measured results](docs/benchmark.md).
 
 ## Build with the SO-101
 
@@ -54,8 +62,9 @@ These are supplied construction orders. A terminal message reports each stage.
 
 Try **6 → 7 → Enter**, then **6 → Enter** for a stack with both long axes along Y.
 Press **-** to save, then **.** to open the robot scene and **P** to run.
-The editor supports five bricks on 12×12 studs. The robot has three supply
-bricks and uses the central 8×8 studs. It follows your placement order.
+The editor supports five bricks on 12×12 studs. Manual **.** replay keeps
+your placement order and its three-brick limit. Use **4** for autonomous
+planning with up to five bricks on the central 8×8 studs.
 
 | Editor key | Action |
 |---|---|
@@ -125,3 +134,16 @@ Run the headless suite with
 
 [Model audit](docs/model.md) · [Phase 1 walkthrough and results](docs/phase1.md) ·
 [MuJoCo Python guide](https://mujoco.readthedocs.io/en/stable/python.html)
+
+## Reproduce the Phase 3 benchmark
+
+From the repository root in the project environment, run
+
+    python -m benchmarks.summary
+    python -m benchmarks.run --dataset development --output development-run.jsonl
+    python -m benchmarks.run --dataset heldout --workers 5 --output local-run.jsonl
+
+The first command reads the archived results. The last two create new
+files and refuse to overwrite an existing run. Each case starts from a
+fresh scene. Use one worker for sequential timing. See the
+[benchmark report](docs/benchmark.md) for the dataset and scoring.

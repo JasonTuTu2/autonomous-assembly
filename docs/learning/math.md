@@ -107,3 +107,14 @@ That is about 2 mm, roughly one fifth of a brick body height. Initial
 velocity, friction and the time of the last contact all affect the result.
 This estimate explains why detecting a drop still requires measuring
 where the brick actually lands.
+
+## Phase 3 · Choosing an assignment
+
+Suppose a candidate pairing has 0.3 mm translation error and 0.9° rotation
+error. Dividing each by its tolerance gives 0.3 / 0.5 = 0.6 and 0.9 / 1 = 0.9.
+Its worst ratio is 0.9. Repeat across all bricks and keep the largest ratio.
+The best assignment minimizes that maximum. A score above 1 means at least
+one pose missed a limit. Connections and motion are checked separately.
+
+There are 5 × 4 × 3 × 2 × 1 = 120 assignments for five identical bricks.
+The cost of every possible pairing can be calculated once in 25 comparisons.
