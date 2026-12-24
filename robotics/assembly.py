@@ -1,10 +1,11 @@
 """Supplied placement sequences for the SO-101, independent of autonomous planning."""
 import xml.etree.ElementTree as ET
+from collections import deque
 
 import mujoco
 import numpy as np
 
-from robotics.controller import Controller
+from robotics.controller import Controller, trajectory
 from robotics.kinematics import Kinematics
 from robotics.motion import straight
 from robotics.routing import approach, clear
@@ -24,6 +25,8 @@ PICK = .1065
 OPEN = GRIPS["width"].opening
 TORQUE = .14
 MAX_PRESS = 4.0  # N, simulation abort threshold, not a hardware rating
+SEAT_BACKOFF_LOAD = 3.2  # N, leave headroom for unloading before the abort limit
+GUARDED_CORRECTION = .0015  # Use guarded seating near the 2 mm visual correction limit.
 SEQUENCES = {
     "single": ((0, 0, 0),),
     "stack": ((0, 0, 0), (0, 0, 1)),
@@ -34,7 +37,7 @@ SEQUENCES = {
 }
 
 
-def scene(names, supply=SUPPLY, obstacles=()):
+def scene(names, supply=SUPPLY, obstacles=(), cameras=()):
     root = ET.parse(SCENE).getroot()
     include = root.find("include")
     robot = ET.parse(SCENE.parent/include.get("file")).getroot()
@@ -45,6 +48,8 @@ def scene(names, supply=SUPPLY, obstacles=()):
             root.insert(0, child)
     root.find("option").attrib.update(timestep=".0005", cone="elliptic", impratio="5")
     world = root.findall("worldbody")[-1]
+    for camera in cameras:
+        ET.SubElement(world, "camera", camera)
     for centre, half_size in obstacles:
         ET.SubElement(world, "geom", type="box", pos=" ".join(map(str, centre)),
                       size=" ".join(map(str, half_size)), rgba=".6 .2 .1 1")
@@ -56,7 +61,9 @@ def scene(names, supply=SUPPLY, obstacles=()):
 
 
 class Assembly:
-    def __init__(self, instructions=((0, 0, 0),), *, target=None, supply=SUPPLY, tolerance=None, obstacles=()):
+    def __init__(self, instructions=((0, 0, 0),), *, target=None, supply=SUPPLY,
+                 tolerance=None, obstacles=(), cameras=(), visual_check=None, visual_pose=None,
+                 visual_pickup=None, visual_support=None):
         if not 1 <= len(instructions) <= min(len(supply), 5):
             raise ValueError("One to five supply bricks required")
         self.grips = tuple(row[4] if len(row) == 5 else "width" for row in instructions)
@@ -72,7 +79,12 @@ class Assembly:
         self.tolerance = tolerance or (Tolerance() if target is not None else Tolerance(.5, 1.5))
         self.names = tuple(f"part{i}" for i in range(len(instructions)))
         self.initial = (self.names, tuple(self.instructions), self.grips)
-        self.sim = Simulation(scene(self.names, supply, obstacles))
+        self.sim = Simulation(scene(self.names, supply, obstacles, cameras))
+        self.visual_check = visual_check
+        self.visual_pose = visual_pose
+        self.visual_pickup = visual_pickup
+        self.visual_support = visual_support
+        self.supply = tuple(supply)
         self.kin = Kinematics(self.sim.model)
         self.robot = Controller(self.sim, mujoco.MjModel.from_xml_path(str(SCENE)))
         self.reset()
@@ -84,6 +96,8 @@ class Assembly:
         m = self.sim.model
         self.sim.jaw_limit = TORQUE
         self.last_seat = None
+        self.guarded_placement = False
+        self.seat_force = deque(maxlen=9)
         self.release_gap = .09
         self.result = None
         self.phase = "ready"
@@ -112,7 +126,7 @@ class Assembly:
         for c in self.sim.data.contact:
             yield set(self.sim.model.geom_bodyid[c.geom]), frozenset(c.geom)
 
-    def advance(self, wait=.05):
+    def advance(self, wait=.05, *, guarded_seat=False):
         r = self.robot
         n = int(wait/r.dt)
         while r.busy or n:
@@ -128,17 +142,26 @@ class Assembly:
             if self.sim.data.time <= before:
                 raise Fault(Issue.INVALID, "Clock stalled or reset")
             self.links.update(self.sim.data)
-            if self.phase in ("seat", "release"):
+            if self.phase in ("seat", "release", "seat unload"):
                 load = sum(f for pair, f in self.links.pressure.items()
                            if self.active in pair and pair <= self.bench)
                 if not np.isfinite(load):
                     raise Fault(Issue.INVALID, "Non-finite contact load")
                 self.peak_press = max(load, self.peak_press)
+                if guarded_seat:
+                    self.seat_force.append(load)
                 if load > MAX_PRESS:
                     raise Fault(Issue.OVERLOAD, f"Insertion limit exceeded ({load:.2f} N)")
+                if guarded_seat and (load >= SEAT_BACKOFF_LOAD
+                                     or self.links.connected(self.plate, self.active)):
+                    jaw = self.sim.data.ctrl[5]
+                    r.stop()
+                    self.sim.data.ctrl[5] = jaw
+                    yield
+                    return
             yield
 
-    def line(self, phase, xy, z, speed=.085):
+    def line(self, phase, xy, z, speed=.085, *, guarded_seat=False):
         self.phase = phase
         free = phase not in ("transfer", "align", "correct")
         ids = list(self.bench)
@@ -149,7 +172,10 @@ class Assembly:
             end_yaw = GRIPS["length"].target_roll(self.instructions[self.completed][3])
         r.start(straight(self.kin, self.sim.data.ctrl.copy(), np.r_[xy, z], r.dt, speed,
                          end_yaw=end_yaw))
-        yield from self.advance()
+        if guarded_seat:
+            yield from self.advance(guarded_seat=True)
+        else:
+            yield from self.advance()
 
     def jaw(self, target):
         self.robot.move(np.r_[self.sim.data.ctrl[:5], target], speed=.6)
@@ -178,7 +204,7 @@ class Assembly:
         if d.time < self.next_monitor:
             return
         self.next_monitor = d.time + .004
-        if self.phase in ("lift", "transfer", "rotate", "align", "correct", "reseat lift"):
+        if self.phase in ("lift", "transfer", "rotate", "align", "correct", "reseat lift", "seat unload"):
             if self.has_grip():
                 self.last_contact = d.time
             elif d.time-self.last_contact > .016:
@@ -244,8 +270,16 @@ class Assembly:
             self.allowed[finger, self.active] = self.allowed[self.active, finger] = True
         self.phase = "approach"
         centre = check_supply(self)
-        part = self.sim.data.body(self.active)
-        angle = np.arctan2(part.xmat[3], part.xmat[0])
+        if self.visual_pickup is None:
+            part = self.sim.data.body(self.active)
+            angle = np.arctan2(part.xmat[3], part.xmat[0])
+        else:
+            slot = self.initial[0].index(self.names[i])
+            seen = self.visual_pickup(self, slot, np.r_[self.supply[slot], 0.], 90)
+            centre, angle = seen[:2], np.deg2rad(seen[3])
+            nominal = np.asarray(self.supply[slot])
+            if np.linalg.norm(centre-nominal) <= .0002:
+                centre = nominal  # Use the calibrated supply fixture within RGB uncertainty.
         roll = angle % np.pi - np.pi/2
         if abs(roll) < .01:
             roll = 0.
@@ -260,6 +294,8 @@ class Assembly:
         r.start(approach(self, np.r_[q, grip.opening], source, roll))
         yield from self.advance()
         current = check_supply(self)
+        if self.visual_pickup is not None:
+            current = self.visual_pickup(self, slot, np.r_[centre, 0.], np.rad2deg(angle))[:2]
         if np.linalg.norm(current - centre) > .0005:
             raise Fault(Issue.GRASP, "Supply moved during approach")
         yield from self.line("descend", source, PICK)
@@ -274,6 +310,10 @@ class Assembly:
             self.sim.jaw_limit = min(self.sim.jaw_limit, .09)
         yield from self.line("lift", source, .158, speed)
         self.check_grip()
+        if self.visual_pickup is not None:
+            seen = self.visual_pickup(self, slot, np.r_[centre, .158-PICK], np.rad2deg(angle))
+            if seen[2] < .04:
+                raise Fault(Issue.DROP, "Camera did not see the brick lift")
         yield from self.line("transfer", destination, .158, speed)
         self.check_grip()
         turn = grip.target_roll(yaw) - roll if self.grips[i] == "width" else 0.
@@ -287,7 +327,8 @@ class Assembly:
         target = DEST + np.array([x, y])*PITCH
         height = (layer+1)*HEIGHT
         # Use measured support drift for upper layers, not a nominal grid alone.
-        supports = [self.sim.data.body(self.names[j]).xpos -
+        supports = [(self.sim.data.body(self.names[j]).xpos if self.visual_support is None else
+                     self.visual_support(Brick(sx, sy, sl, orientation))) -
                     np.r_[DEST + np.array([sx, sy])*PITCH, (sl+1)*HEIGHT]
                     for j, (sx, sy, sl, orientation) in enumerate(self.instructions[:i])
                     if sl == layer-1 and cells(x, y, yaw//90) & cells(sx, sy, orientation//90)]
@@ -295,17 +336,48 @@ class Assembly:
             drift = np.mean(supports, axis=0)
             target += drift[:2]
             height += drift[2]
-        hover = PICK+height+(.008 if self.grips[i] == "length" else .005)
+        clearance = .008 if lengthwise else .005
+        if lengthwise and self.guarded_placement:
+            # Keep the carried brick above adjacent studs during lateral correction.
+            clearance += .006
+        hover = PICK+height+clearance
         yield from self.line("align", destination, hover, speed)
         self.check_grip()
         part = self.sim.data.body(self.names[i])
         target += self.support_shift(i)
         # Correct the actual slip, then infer the descent from the brick bottom.
-        destination = destination + target - part.xpos[:2]
+        predicted = np.r_[target, hover - PICK]
+        if self.visual_pose is None:
+            measured = part.xpos
+        else:
+            try:
+                measured = self.visual_pose(self, i, predicted, yaw)
+                if np.linalg.norm(target-measured[:2]) > .002:
+                    raise Fault(Issue.ALIGN, "Initial observation outside the visual correction envelope")
+            except Fault as fault:
+                if fault.issue not in (Issue.VISION, Issue.ALIGN):
+                    raise
+                self.recovery.retry(self, Fault(Issue.ALIGN, str(fault)),
+                                    "raise the held brick and take a second observation")
+                hover += .004
+                yield from self.line("align", destination, hover, .012)
+                self.check_grip()
+                predicted[2] += .004
+                measured = self.visual_pose(self, i, predicted, yaw)
+        correction = target - measured[:2]
+        if self.visual_pose is not None and np.linalg.norm(correction) > .002:
+            raise Fault(Issue.ALIGN, "Visual correction exceeds 2 mm envelope")
+        if self.visual_pose is not None and np.linalg.norm(correction) > GUARDED_CORRECTION:
+            self.guarded_placement = True
+        destination = destination + correction
         yield from self.line("correct", destination, hover, .012)
         self.check_grip()
-        while np.linalg.norm(part.xpos[:2]-target) > .00025:
-            error = target - part.xpos[:2]
+        while True:
+            measured = (part.xpos if self.visual_pose is None else
+                        self.visual_pose(self, i, measured + np.r_[correction, 0], yaw))
+            error = target - measured[:2]
+            if np.linalg.norm(error) <= .00025:
+                break
             if np.linalg.norm(error) > .002:
                 raise Fault(Issue.ALIGN, "Correction exceeds 2 mm envelope")
             self.recovery.retry(self, Fault(Issue.ALIGN, "Residual error above 0.25 mm"),
@@ -313,7 +385,8 @@ class Assembly:
             destination += error
             yield from self.line("correct", destination, hover, .006)
             self.check_grip()
-        depth = hover + height - part.xpos[2]
+            correction = error
+        depth = hover + height - measured[2]
         if abs(depth - PICK - height) > .004:
             raise Fault(Issue.DROP, "Excessive vertical slip")
         # First brick-on-brick interface. Compensate jaw-induced roll during
@@ -327,7 +400,15 @@ class Assembly:
             # The end grip slips down further as the wrist descends.
             depth += .0006
             bias = .00015*side if yaw else 0.
-        yield from self.line("seat", destination+bias, depth-.0004, .004 if lengthwise else .01)
+        if self.visual_pose is not None:
+            # Leave clearance for depth uncertainty. Contact and the existing
+            # connection check still decide whether the brick seated.
+            depth += .0003
+        if self.guarded_placement:
+            destination, depth = yield from self.contact_seat(
+                destination, depth, hover, bias, target, height, yaw, measured, lengthwise)
+        else:
+            yield from self.line("seat", destination+bias, depth-.0004, .004 if lengthwise else .01)
         if lengthwise:
             self.sim.jaw_limit = TORQUE
         self.phase = "release"
@@ -340,7 +421,63 @@ class Assembly:
         yield from self.line("clear", destination, depth-.0004, .012)
         yield from self.line("retract", destination, .158)
         self.last_seat = (target, height, destination, depth, side)
+        if self.visual_check is not None:
+            yield from self.visual_check(self, i+1)
         self.verify(i+1)
+
+    def contact_seat(self, destination, depth, hover, bias, target, height, yaw, measured, lengthwise):
+        """Use the contact normal for lateral jams and reobserve uncertain depth."""
+        xy = destination.copy()
+        fault = Fault(Issue.CONNECTION, "Guarded press did not engage the studs")
+        for attempt in range(3):
+            if attempt:
+                yield from self.line("correct", xy, hover, .006)
+                self.check_grip()
+            self.seat_force.clear()
+            yield from self.line("seat", xy+bias, depth-.0004, .004 if lengthwise else .006,
+                                 guarded_seat=True)
+            actual = self.kin.forward(self.sim.data.ctrl[:5], np.eye(4))[:3, 3]
+            if self.links.connected(self.plate, self.active):
+                return xy, actual[2]+.0004
+            reaction = self.seating_normal()
+            magnitude = np.linalg.norm(reaction)
+            rise = self.seat_force[-1]-self.seat_force[0] if self.seat_force else 0.
+            early_mm = (actual[2]-(depth-.0004))*1000
+            if magnitude >= .05:
+                action = "unload vertically before a small lateral correction"
+            else:
+                action = "unload and reobserve the held brick before changing alignment"
+            self.recovery.retry(self, fault,
+                                f"{action} ({early_mm:.2f} mm remaining, {rise:+.2f} N over last samples)")
+            yield from self.line("seat unload", actual[:2], hover, .004)
+            self.check_grip()
+            if magnitude >= .05:
+                xy += .0004 * reaction/magnitude
+            else:
+                estimate = self.visual_pose(self, self.completed, measured, yaw)
+                correction = target-estimate[:2]
+                new_depth = hover+height-estimate[2]+.0003+(.0006 if lengthwise else 0.)
+                if (np.linalg.norm(correction) > .0008 or abs(new_depth-depth) > .0008
+                        or (np.linalg.norm(correction) < .0001 and abs(new_depth-depth) < .0001)):
+                    raise Fault(Issue.CONNECTION, "Fresh camera estimate did not justify a bounded retry")
+                xy = actual[:2]-bias+correction
+                depth = new_depth
+                measured = estimate + np.r_[correction, 0.]
+        raise fault
+
+    def seating_normal(self):
+        """Lateral component of support normal force acting on the held brick."""
+        data, model = self.sim.data, self.sim.model
+        normal = np.zeros(2)
+        force = np.empty(6)
+        for index, contact in enumerate(data.contact):
+            a, b = model.geom_bodyid[contact.geom]
+            if self.active not in (a, b) or not {a, b} <= self.bench:
+                continue
+            mujoco.mj_contactForce(model, data, index, force)
+            sign = 1 if b == self.active else -1
+            normal += sign*force[0]*contact.frame[:2]
+        return normal
 
     def retry_seat(self, part, target, height, destination, depth, *, counted=False):
         fault = Fault(Issue.CONNECTION, "Released without a stable connection")
@@ -399,6 +536,32 @@ class Assembly:
             yield from self.advance()
         if self.completed:
             self.verify(self.completed)
+
+    def park_for_view(self):
+        """Try a screened empty-hand move away from the plate cameras."""
+        if self.robot.gripping:
+            return False
+        start = self.sim.data.ctrl.copy()
+        goal = np.r_[np.zeros(5), start[5]]
+        path = trajectory(start, goal, self.robot.dt)
+        if not clear(self, path):
+            return False
+        phase = self.phase
+        self.phase = "camera clearance"
+        self.robot.start(path)
+        yield from self.advance()
+        self.phase = phase
+        return True
+
+    def return_home(self):
+        """Return the empty arm to the reset pose after a verified build."""
+        start = self.sim.data.ctrl.copy()
+        goal = np.zeros(6)
+        wrist = self.kin.forward(start[:5], np.eye(4))
+        yaw = np.arctan2(wrist[1, 0], wrist[0, 0])
+        self.phase = "return home"
+        self.robot.start(approach(self, goal, wrist[:2, 3], yaw))
+        yield from self.advance()
 
     def recover_empty(self, fault):
         # Never reverse through an unknown obstacle or pull a connected brick.
@@ -488,6 +651,8 @@ class Assembly:
                 try:
                     if self.completed == len(self.instructions):
                         yield from confirm(self)
+                        if self.visual_check is not None:
+                            yield from self.visual_check(self, self.completed)
                         break
                     yield from self.place(self.completed)
                     self.deadline = self.sim.data.time + 60.
@@ -500,6 +665,7 @@ class Assembly:
                         yield from self.recover_empty(fault)
                     else:
                         raise
+            yield from self.return_home()
             self.phase = "verified"
         except (RuntimeError, ValueError) as exc:
             fault = exc if isinstance(exc, Fault) else Fault(Issue.MOTION, str(exc))

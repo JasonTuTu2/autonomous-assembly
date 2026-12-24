@@ -59,6 +59,42 @@ Try these additional simulations with **P** to start and **R** to reset.
 
 See [Phase 3](docs/phase3.md) for recovery limits and [measured results](docs/benchmark.md).
 
+## Phase 4 · Recover a layout from RGB
+
+    .\.venv\Scripts\python.exe -m simulation.vision_demo --scene bridge
+
+The demo settles a three-brick bridge in MuJoCo and recovers the unordered
+layout from calibrated overhead and oblique RGB views. Omit `--scene bridge`
+for two adjacent bricks, or add `--images builds/vision` to save the views.
+See [Phase 4](docs/phase4.md) for the projection model, measurements and limits.
+
+To generate paired training and held-out samples in a new directory:
+
+    .\.venv\Scripts\python.exe -m simulation.vision_dataset builds/vision-dataset --seed 42
+
+The [brick segmentation benchmark](docs/phase4.md#43--brick-instance-segmentation)
+trains and compares Mask R-CNN and YOLO using the ROCm environment.
+
+Build a layout and inspect the two camera images and YOLO masks:
+
+    .\.venv\Scripts\python.exe -m simulation.live_vision
+
+Press **6** to add a brick, **Enter** to place it, and **V** to scan.
+The preview opens when WSL finishes inference. An accepted scan starts a
+headless rehearsal. If it verifies, the robot viewer opens and plays the
+same grip sequence at 4× speed. The scan folder's `build.log` records
+rehearsal and viewer progress.
+After verification, the empty arm returns to its home position along a
+collision-checked path.
+Add `--preview-only` to inspect scans without starting a build.
+
+Run the camera-driven single-brick assembly in native Windows:
+
+    .\.venv\Scripts\python.exe -m simulation.vision_assembly --visual-pickup --visual-align
+
+See [the live camera checks](docs/phase4.md#45--camera-driven-assembly) for
+the learned target export and multi-brick replay results.
+
 ## Build with the SO-101
 
     .\.venv\Scripts\python.exe main.py --assembly stack

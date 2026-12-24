@@ -156,3 +156,13 @@ one pose missed a limit. Connections and motion are checked separately.
 
 There are 5 × 4 × 3 × 2 × 1 = 120 assignments for five identical bricks.
 The cost of every possible pairing can be calculated once in 25 comparisons.
+
+## Phase 4 · Translate pixel error into a length
+
+At the overhead camera, focal length is about 521 pixels and a plate
+point is about 145 mm away. A one-pixel lateral error maps to roughly
+145/521 = 0.278 mm at that depth. A 0.25 mm alignment correction therefore
+requires better than one pixel before accounting for calibration drift or
+occlusion. The oblique view adds a different depth constraint, while
+an inaccurate edge measurement can bias both rotation and position.
+See [calibration and camera stress](../phase4.md#calibration-and-camera-stress).

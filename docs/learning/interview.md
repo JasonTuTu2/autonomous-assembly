@@ -181,3 +181,15 @@ Try covering the following points without reading the answers.
 - **Boundary.** Explain what a physical experiment or an unseen target would test next.
 
 If you can explain why the same bridge teaches us about control, constraints and the limits of simulation, you have a stronger answer than a list of libraries.
+
+## Phase 4 · Camera evidence and insertion
+
+**Why can mask AP improve without a successful replica?** AP scores
+individual masks. Assembly requires an unambiguous paired layout,
+accurate position during motion, feasible insertion, and a verified
+replica. Errors at any of those stages can stop the whole sequence.
+
+**What should happen when one camera loses the brick?** Check capture
+freshness, try a bounded recapture, and move an empty arm out of the
+view only along a screened route. Persistent uncertainty should prevent
+further placement. See the [camera guard](../phase4.md#45--camera-driven-assembly).

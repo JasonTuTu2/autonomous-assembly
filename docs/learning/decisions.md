@@ -120,3 +120,12 @@ Width gets a 0.5 mm scoring advantage because it proved less sensitive
 to slip. The [worked example](math.md#phase-3--scoring-two-grips) shows
 when length still wins.
 See the [selection rule](../phase3.md#choosing-the-grasp-for-each-placement).
+
+## Phase 4 · Gate motion on camera agreement
+
+A stronger detector raised mask AP50 from 0.659 to 0.797. Exact paired
+layouts rose from 1/40 to 6/40. The planner needs a coherent layout,
+so the camera stage rejects conflicting views and ambiguous assignments.
+The physical loop also retains its independent force and contact limits.
+See the [Phase 4 replay](../phase4.md#45--camera-driven-assembly) for the
+cases that still stop before verification.

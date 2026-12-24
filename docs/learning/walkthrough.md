@@ -268,3 +268,12 @@ bodies actually reached the transfer stage.
 Run `python -m benchmarks.summary` to read the three archived Phase 3
 runs. Compare them with the [dual-grip follow-up](../benchmark.md#follow-up-with-both-grip-orientations).
 Which layout became possible when the gripper could change orientation?
+
+## Phase 4 · Follow RGB into a robot move
+
+Run the [camera-driven assembly demo](../phase4.md#45--camera-driven-assembly).
+The source cameras produce an unordered grid target. The existing planner
+chooses a build order and grip. Supply cameras check the pickup. The
+replica cameras estimate held-brick slip, then check the settled
+placement after withdrawal. Compare the terminal's camera estimates
+with the final simulator verification. They measure different things.

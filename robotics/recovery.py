@@ -14,6 +14,7 @@ class Issue(str, Enum):
     OVERLOAD = "insertion overload"
     DISTURBED = "structure disturbed"
     SUPPLY = "unavailable brick"
+    VISION = "visual verification failed"
     MOTION = "motion rejected"
     TIMEOUT = "timeout"
     INVALID = "invalid physics state"

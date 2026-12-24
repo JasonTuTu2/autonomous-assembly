@@ -57,11 +57,24 @@ def main():
                        help="Check structural stability and sampled robot paths")
     modes.add_argument("--grip-demo", action="store_true", help="Plan two adjacent bricks using both grips")
     modes.add_argument("--assembly", choices=SEQUENCES, help="Run supplied LEGO instructions")
+    modes.add_argument("--build-target", metavar="FILE", help="Build a recovered grid target in the viewer")
     modes.add_argument("--drop-demo", action="store_true", help="Force a drop during the first lift")
     modes.add_argument("--spin-demo", action="store_true", help="Spin a falling brick during pickup")
     modes.add_argument("--obstacle-demo", action="store_true", help="Route around a fixed post")
     modes.add_argument("--collapse-demo", action="store_true", help="Resume from a scattered tower checkpoint")
+    parser.add_argument("--grips", nargs="+", choices=("width", "length"),
+                        help="Screen these grips in the planned order for --build-target")
+    parser.add_argument("--autoplay", action="store_true",
+                        help="Start a recovered target build immediately at 4x playback")
+    parser.add_argument("--rehearse", action="store_true",
+                        help="Verify a grip sequence in a separate simulation before building")
     args = parser.parse_args()
+    if args.grips and not args.build_target:
+        parser.error("--grips requires --build-target")
+    if args.autoplay and not args.build_target:
+        parser.error("--autoplay requires --build-target")
+    if args.rehearse and (not args.build_target or args.grips):
+        parser.error("--rehearse requires --build-target and selects the grips itself")
     if args.plan is not None or args.check is not None:
         from pathlib import Path
         from planning.structure import Target
@@ -74,7 +87,32 @@ def main():
             parser.error(str(exc))
         return
     assembly = None
-    if args.grip_demo:
+    if args.build_target:
+        from pathlib import Path
+        from planning.structure import Target
+        from robotics.access import AccessCheck
+        from simulation.planning import structural_plan
+
+        try:
+            target = Target.loads(Path(args.build_target).read_text(encoding="utf8"))
+            plan = structural_plan(target, robot=True)
+            rows = plan.instructions()
+            if args.rehearse:
+                from simulation.rehearsal import rehearsal
+                rows = rehearsal(target, plan.order, rows)
+            if args.grips:
+                if len(args.grips) != len(rows):
+                    raise ValueError("Specify one grip per planned placement")
+                access = AccessCheck(len(rows))
+                previous = access.routes[()][0]
+                for i, grip in enumerate(args.grips, start=1):
+                    previous = access.screen(plan.order[:i], grip, previous)
+                rows = tuple((*row[:4], grip) for row, grip in zip(rows, args.grips, strict=True))
+                print("Screened requested grips:", ", ".join(args.grips), flush=True)
+            assembly = Assembly(rows, target=target)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+    elif args.grip_demo:
         from planning.structure import Brick, Target
         from simulation.planning import structural_plan
         target = Target((Brick(-1, 0, 0, 90), Brick(1, 0, 0, 90)))
@@ -119,8 +157,10 @@ def main():
     keys = SimpleQueue()
     selected = None
     notice = ""
-    print("Paused. P run/pause | R reset | X stop", flush=True)
-    playback = 1
+    if args.autoplay:
+        sim.paused = False
+    print(f"{'Running' if args.autoplay else 'Paused'}. P run/pause | R reset | X stop", flush=True)
+    playback = 4 if args.autoplay else 1
     if assembly:
         print("9 toggles build playback between 1x and 4x", flush=True)
     if not trial:

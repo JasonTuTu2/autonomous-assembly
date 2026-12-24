@@ -28,7 +28,7 @@ def add_plate(world, centre=(0., 0., 0.), studs=GRID):
                       pos=numbers([*xy, HEIGHT+STUD_HEIGHT/2]), rgba=".09 .42 .32 1")
 
 
-def make_model():
+def make_model(*, cameras=()):
     root = ET.fromstring("""<mujoco model="Assembly workbench">
         <option timestep=".0005" integrator="implicitfast" cone="elliptic" impratio="5"/>
         <visual><map znear=".005"/><headlight ambient=".4 .4 .4"/></visual>
@@ -38,6 +38,8 @@ def make_model():
           <geom type="box" pos="0 0 -.02" size=".3 .3 .0104" rgba=".13 .18 .24 1"/>
         </worldbody></mujoco>""")
     world = root.find("worldbody")
+    for camera in cameras:
+        ET.SubElement(world, "camera", camera)
     add_plate(world)
     for i, name in enumerate(NAMES):
         add_brick(world, name, (i*.05, 0, -.10))
@@ -46,8 +48,8 @@ def make_model():
 
 
 class Editor:
-    def __init__(self):
-        self.model = make_model()
+    def __init__(self, model=None):
+        self.model = make_model() if model is None else model
         self.data = mujoco.MjData(self.model)
         self.visuals = [(self.model.geom_bodyid == self.model.body(n).id)
                         & (self.model.geom_group == 2) for n in NAMES]
@@ -264,16 +266,18 @@ def command(editor, key, path=SAVE):
             editor.move(x+dx, y+dy, turn)
 
 
-def run_editor():
+def run_editor(*, editor=None, vision_scan=None):
     from queue import SimpleQueue
     from time import perf_counter, sleep
 
     import mujoco.viewer
-    editor = Editor()
+    editor = Editor() if editor is None else editor
     keys = SimpleQueue()
     help_text = ("6 Add   Arrows Move   7 Rotate   Enter Press   Space Drop\n"
                  "8 Select   9 Pick up   Del Remove   Backspace/0 Reset   - Save   = Load\n"
                  "5 Plan + export   4 Run planned order   . Run manual order")
+    if vision_scan is not None:
+        help_text += "\nV Capture cameras and run YOLO"
     print(help_text, flush=True)
     with mujoco.viewer.launch_passive(editor.model, editor.data, key_callback=keys.put,
                                       show_left_ui=False, show_right_ui=False) as viewer:
@@ -293,6 +297,9 @@ def run_editor():
                 while not keys.empty():
                     try:
                         key = keys.get()
+                        if key == ord("V") and vision_scan is not None:
+                            vision_scan(editor)
+                            continue
                         if key in (ord("4"), ord("5")):
                             from simulation.planning import from_editor
                             viewer.opt.geomgroup[key-ord("0")] = 0

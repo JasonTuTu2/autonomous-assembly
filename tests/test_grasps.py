@@ -25,7 +25,7 @@ def execute(trial):
                     if abs(local[0]) > .015:
                         touched.add(np.sign(local[0]))
     assert touched == {-1, 1}
-    assert phases[-4:] == ["release", "clear", "retract", "stability"]
+    assert phases[-5:] == ["release", "clear", "retract", "stability", "return home"]
     assert trial.phase == "verified" and trial.completed == len(trial.names)
     assert not trial.robot.gripping
     assert not any(trial.fingers & bodies for bodies, _ in trial.contacts())

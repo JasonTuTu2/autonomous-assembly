@@ -142,3 +142,13 @@ kept the same 18 passes. Its most interesting result sits outside that
 denominator. The old width-only obstruction test, `blocked-24`, succeeded
 using width then length. We kept the original labels so you can compare
 the runs and see which assumption changed.
+
+## Phase 4 · A fitted pose can still jam
+
+In the centered pickup experiment, the camera initially placed the
+held brick bottom about 0.23 mm above the simulator reference. This
+made the commanded descent too deep and triggered the 4 N force abort.
+A 0.3 mm clearance let the centered single placement pass. The same
+allowance did not solve the multi-brick failures. Keep the original
+force limit and inspect the pose, pressure, and release traces together.
+The [live replay](../phase4.md#45--camera-driven-assembly) records the outcomes.

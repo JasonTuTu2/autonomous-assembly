@@ -17,6 +17,7 @@ def test_supplied_order(name):
     assert lifted == trial.parts
     assert trial.completed == len(trial.names)
     assert trial.phase == "verified"
+    np.testing.assert_allclose(trial.robot.positions, np.zeros(6), atol=.003)
     assert .08 <= trial.peak_press <= MAX_PRESS
     assert trial.error_mm <= .5 and trial.angle_deg <= 1.5
     print(name, trial.error_mm, trial.angle_deg, trial.peak_press)
