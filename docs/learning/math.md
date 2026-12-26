@@ -192,7 +192,8 @@ and vision add wall-clock delay when they exceed that budget. In the
 single-brick replay, 20.08 s of simulation took 17.81 s from the end of
 the supply animation, or about 1.13 simulated seconds per wall second.
 
-A 320 × 240 sidebar preview contains 76,800 pixels, one quarter of
-the 307,200 pixels in a 640 × 480 perception frame. That is a pixel count
-comparison. Scene setup, GPU readback and UI updates also contribute
-to the render time. [Playback replay](journal.md#phase-4--playback-slows-when-every-camera-is-rendered)
+The replay used 320 × 240 sidebar previews, each with 76,800 pixels.
+The current sidebar uses 400 × 300, or 120,000 pixels, about 39% of the
+307,200 pixels in a 640 × 480 perception frame. Scene setup, GPU readback
+and UI updates also contribute to render time.
+[Playback replay](journal.md#phase-4--playback-slows-when-every-camera-is-rendered)

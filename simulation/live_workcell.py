@@ -22,6 +22,8 @@ ZOOM_TIME = .86
 BRICK_TIME = .56
 WORKCELL_LOOKAT = np.array([.17, -.005, .075])
 WORKCELL_CAMERA = (.59, 105., -39.)
+WORKCELL_RESOLUTION = (800, 600)
+PREVIEW_RESOLUTION = (400, 300)
 DRAW_PERIOD = 1/30
 OVERHEAD_PERIOD = .15
 WORKCELL_FLOOR_BRIGHTNESS = .8
@@ -188,8 +190,8 @@ class LiveWorkcell:
     def attach(self, model, data, names, primary):
         self.close_renderers()
         self.model, self.data = model, data
-        self.renderer = sized_renderer(model, 640, 480)
-        self.feed_renderer = sized_renderer(model, 320, 240)
+        self.renderer = sized_renderer(model, *WORKCELL_RESOLUTION)
+        self.feed_renderer = sized_renderer(model, *PREVIEW_RESOLUTION)
         self.overhead = OverheadView(model, names) if any(name in OVERHEAD_BACKUPS for name in names) else None
         self.overhead_name = "overhead"
         self.next_overhead_check = 0.
