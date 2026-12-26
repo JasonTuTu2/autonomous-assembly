@@ -492,3 +492,433 @@ on the frozen set. The 20 previously accepted layouts were identical,
 and the newly accepted bridge also passed rehearsal at 0.123 mm,
 0.325°, and 3.05 N. The simulator-assisted workflow therefore verified
 all 21 accepted layouts. Inference uses only RGB and camera calibration.
+
+### Always-on simulation and silhouette recovery
+
+The live editor samples both simulated cameras every 100 ms while the
+viewer runs. **V** submits the current observations for inference. The
+experimental replica runner samples throughout motion, with additional
+captures at control checkpoints. A shared camera buffer checks capture
+age, camera identity, and timestamp skew before handing frames to
+perception. Its packet interface also accepts independently timed camera
+producers. The replica can verify a placement with an alternate camera
+pair when a primary view is unavailable.
+
+The additional development curriculum uses 120 scenes from 12 template
+families, including three new offset-stack families. The 30-epoch Radeon
+training run reached 0.827 mask AP50 and 0.685 mask AP50–95 on the original
+held-out set. Using it as the fourth checkpoint recovered one additional
+bridge with the earlier routes preserved.
+
+```powershell
+.\.venv\Scripts\python.exe -m simulation.vision_dataset builds/vision-occlusion-curriculum-v2 --seed 127 --per-template 10 --expanded --stack-curriculum --occlusion-curriculum
+```
+
+Run training from `builds` in the existing WSL ROCm environment.
+
+```bash
+PYTHONPATH=.. python -m perception.train_segmentation vision-occlusion-curriculum-v2 vision-yolo-occlusion-v2 --heldout vision-seg-data/heldout --yolo-only --yolo-size 640 --yolo-epochs 30
+```
+
+The final four-checkpoint and silhouette replay used a median 269 ms for
+detector inference and mask transfer, and 285 ms for geometry, per pair of
+saved frames on the benchmark run. These timings exclude live camera
+transport and arm motion.
+
+The geometric check compares the union of
+projected brick silhouettes with colored foreground from both cameras.
+The search uses legal grid poses and stud support, and rejects layouts
+when different arrangements explain the pixels nearly equally well.
+The background model estimates chromaticity outside possible brick
+projections when a fixed saturation cutoff cannot separate the scene.
+Consistent silhouettes can recover withheld layouts. A disagreement with
+a confident detector layout halts the scan.
+Silhouette recovery produces a discrete target and does not measure
+individual continuous poses. The updated frozen regression result is
+**40 correct, 0 withheld, 0 wrong**, including **10 of 10 stepped stacks**.
+A second set with different layouts returned **35 correct, 5 withheld,
+0 wrong**. The frozen set is `builds/vision-seg-data/heldout`. It informed
+debugging and is a regression measure.
+The 19 newly recovered layouts all verified in simulator-assisted
+rehearsal. Earlier rehearsals verified the original 21 accepted layouts.
+
+The camera-guided experiment keeps a coarse RGB held-brick track through
+approach and seating. The fitter can use a fresh, nearby track as a seed
+when the original fit fails. It still requires a new camera pose for the
+correction. Upper-layer support poses use observed position and yaw.
+On a recovery attempt, a loose brick needs agreeing views and a fresh
+pose before the controller attempts a re-pick. The independent MuJoCo
+contact, connection, and final-pose checks remain active.
+A controlled two-brick collapse replay re-located both displaced bricks,
+rebuilt the stack, and verified at 0.262 mm and 3.34 N peak. A second
+checkpoint with a substantially rotated brick reached both pickups and
+halted at final camera verification.
+
+Experimental contour fitting uses image extrema in twelve directions
+to refine held-brick translation, yaw, roll, and pitch. The controller
+uses the refined translation. The bounds fit and the contour fit succeed
+on different layouts. `--pose-fit auto` starts with bounds and can try
+contours in a fresh simulated workcell after a failure.
+
+```powershell
+.\.venv\Scripts\python.exe -m simulation.vision_assembly --visual-pickup --visual-align --pose-fit auto
+```
+
+Camera-guided motion still fails on many inputs. That command exercises
+the experimental control path. The main editor workflow continues to
+use simulator-assisted placement.
+The frozen bounds-then-contour motion replay verified **9 of 40**
+layouts. Its remaining failures included the 4 N insertion abort,
+unexpected contact, and placement observations outside tolerance.
+
+### Low third camera for insertion
+
+The replay used 23 frozen targets that previously stopped during alignment,
+correction, or seating. Both camera configurations used contour fitting,
+the same pickup and placement checks, and the 4 N abort threshold.
+`--held-camera-rig two` uses overhead and oblique RGB for the held brick.
+`--held-camera-rig low-third` adds a view from the opposite side, about
+15° above the plate plane and aimed 18 mm above the plate.
+
+The two-view fit stopped on insufficient visibility in all 23 trials.
+The low view produced a held-brick pose in all 23, and the arm verified
+`bridge-000` and `bridge-003` at 2.62 N and 2.57 N peak. Ten trials
+tripped the 4 N abort, and six halted without stud engagement. The
+largest load measured on an aborting physics step was 4.26 N. This
+comparison covers selected prior failures and leaves the default rig
+unchanged.
+
+### Wrist camera follow-up
+
+`--held-camera-rig wrist` adds a camera on the gripper body to the
+low-third rig. It looks diagonally across the jaws. The four matched
+first-alignment snapshots had a median position error of 0.094 mm with
+the wrist view and 0.119 mm with the fixed views. This compares the
+held-brick pose to simulator truth and does not measure stud alignment.
+
+On the same 23 layouts, the wrist rig verified one build and tripped
+the unchanged 4 N abort 12 times. The low-third rig verified two and
+tripped that abort ten times. The wrist rig stays opt-in.
+
+### Final-descent alignment
+
+The default held-brick pose rig now uses the overhead, oblique and low
+fixed views. With this rig, the controller uses the contour fit and
+rechecks the held brick near the studs when the preceding observation
+was taken higher up. It compares the new observation with the expected
+pose after the downward move, applies a bounded lateral correction if
+needed, and recomputes the press depth. The target comes from the
+calibrated grid and observed supports.
+
+The 23-layout replay still verified two builds. The final check reduced
+force aborts from ten to nine. One former force abort instead stopped at
+final orientation verification, at 1.060° against a 1° limit. A closer
+checkpoint on the multi-brick cases caused additional contact or
+visibility failures and was dropped. The insertion abort remains 4 N.
+
+### Single-brick AprilTag comparison
+
+`python -m simulation.apriltag_demo --yaw 90 --high-resolution --output builds/apriltag-hi-yaw90.json`
+runs a marked brick and an unmarked control through the same fixed-camera
+controller with the same 4 N abort threshold. The demo requires OpenCV
+with the ArUco module. The tag is a 6.8 mm AprilTag 16h5 square plus its
+white border. It is rendered on a long face without changing collision
+geometry or mass. Use `--opposite-end` to move the tag along that face.
+
+At 1280×960, the 90° trial had 0.040 mm median position error from contours
+and 1.247 mm from the tag. The unmarked brick seated at 3.29 N and the
+marked brick stopped at final alignment. At 0°, moving the tag toward the
+opposite end of the face made it readable, but the press still tripped
+the force abort. The unmarked 0° control seated at 2.57 N. These are
+single-brick simulation trials using the existing camera positions.
+
+### Single-brick four-dot comparison
+
+Four 2.4 mm white dots sit on a long face and an end face of the brick.
+The controller matches dot centroids near their predicted locations and
+fits the brick pose using calibrated views. Simulator truth scores the fit
+and supplies the existing force checks. The dots add no mass or contacts.
+
+At 1280×960, both marked trials seated under the same 4 N limit. At 90°,
+median position error was 0.031 mm with dots and 0.040 mm with contours.
+At 0°, after moving the end-face dots to the opposite end, the errors
+were 0.035 mm and 0.065 mm respectively. That 0° marked placement
+tripped the force stop at 640×480. Before moving the end-face dots,
+neither resolution gave enough visible dots for a 0° pose.
+
+```powershell
+.\.venv\Scripts\python.exe -m simulation.dot_marker_demo --yaw 90 --high-resolution --output builds/dots-90-hi.json
+.\.venv\Scripts\python.exe -m simulation.dot_marker_demo --yaw 0 --opposite-end --high-resolution --output builds/dots-0-opposite-hi.json
+```
+
+Those marked runs used different dot placements for the two orientations.
+They did not measure accuracy on physical bricks.
+
+### One marker layout for both orientations
+
+The follow-up used simulated visibility to choose four dots on the
+two short end faces. Each face has two 2.4 mm dots arranged diagonally.
+In a shared brick coordinate frame, the centers are 5 mm to either side
+of the transverse centerline. On one end, the −5 mm side is 8 mm up
+from the bottom and the +5 mm side is 2 mm up. On the other end, reverse
+those heights. The dot estimator weights detected pixels by brightness
+to estimate their centers.
+
+The same pattern seated one brick at both 0° and 90° at 640×480. Peak
+forces were 2.47 N and 3.20 N under the 4 N threshold. This is a centered
+single-brick trial with the width grip and the existing camera mounts.
+
+```powershell
+.\.venv\Scripts\python.exe -m simulation.dot_marker_demo --end-face-layout --yaw 0 --output builds/dots-shared-0.json
+.\.venv\Scripts\python.exe -m simulation.dot_marker_demo --end-face-layout --yaw 90 --output builds/dots-shared-90.json
+```
+
+### Four dots on every brick
+
+The paired replay used the same 23 previously difficult layouts at
+640×480 with the 4 N abort threshold. The unmarked control verified
+2 of 23 with nine force aborts. Marking every brick and using the dots
+for held-brick alignment verified 4 of 23 with three force aborts.
+There was no overlap between the passing layouts. Median position
+error at the first alignment checkpoint across the paired trials
+fell from 0.158 mm to 0.098 mm. Some marked trials still halted because
+the held-brick pose or the placed layout could not be verified.
+
+### Tracking fallback and compliant seating
+
+The hybrid replay lets the contour estimator take over when the dot
+fit fails or suggests an excessive correction. It switched to contours
+13 times and verified 4 of 23 layouts, the same count as dots alone.
+
+Contact traces record the simulated depth, tilt and projected stud
+distances at initial contact, during the load rise and at the abort.
+In two traced jams, studs contacted socket tubes about 1.6 mm above
+the seated height while the held brick was tilted by 1.6–2.0°. A passing
+bridge contacted the baseplate about 0.3 mm above seated height.
+
+The experimental wrist uses two lateral spring slides with ±0.35 mm
+nominal travel per axis. The force-guided press unloads at 3.2 N when
+engagement has not occurred and can retry with a bounded correction.
+Together these changes verified 2 of 23 with zero 4 N aborts. Eleven
+layouts stopped because the studs did not engage. Separate four-layout
+pilots verified one with the spring alone and zero with force-guided
+seating alone. These settings are available through the benchmark
+options `--mode hybrid`, `--mode compliant`, `--mode spring-only`
+and `--mode force-only`.
+
+```powershell
+.\.venv\Scripts\python.exe -m benchmarks.dot_markers builds/vision-yolo-occlusion-v2/layout-frozen-background.json builds/vision-yolo-occlusion-v2/replay-low-third-vs-two.json builds/vision-yolo-occlusion-v2/replay-four-dot-pairs.json
+```
+
+OpenCV can also fit intrinsics and distortion from checkerboard images.
+The adapter rectifies RGB into the same pinhole model as the simulator.
+The general six-axis fitter supports indexed features across different
+view subsets. Its tilted-pose test uses known correspondences. Automatic
+feature identification for arbitrary brick tilt remains open.
+
+```powershell
+.\.venv\Scripts\python.exe -m simulation.vision_demo --scene bridge --stress mount
+.\.venv\Scripts\python.exe -m simulation.vision_demo --scene bridge --stress skew
+```
+
+The second command intentionally withholds the layout when camera timestamps
+differ by 40 ms. Physical capture and timing measurements remain outside
+the current simulation scope.
+
+### Verify a support hidden from overhead
+
+In the saved five-brick replay, the center base brick and its two side
+neighbors seated before the first upper layer connected. The RGB check
+then stopped at four connected bricks and three visually verified bricks.
+The peak simulated load was 2.24 N. The upper layer hid the center support
+from overhead, and the side neighbors clipped its projected bounds in the
+oblique views. Parking the empty arm cleared the robot from the view but
+left the brick-to-brick occlusion.
+
+When too few camera pairs can fit a brick's full outline, the verifier
+checks visible straight body edges against the calibrated projection.
+It fits position and yaw from at least two fresh views and rejects weakly
+constrained fits or excessive residuals. The existing pose tolerances
+still apply. The fit uses the target and RGB images. MuJoCo supplies the
+separate contact, connection and stability checks, including the 4 N
+seating stop.
+
+The first replay with this change visually verified the four-brick
+prefix and reached the fifth pickup. At its lift checkpoint the gripper
+hid most of the brick from the supply-top camera. The box midpoint in
+that view biased the triangulated center. The supply-front and
+supply-side views could still fit the known brick outline near the
+commanded lift pose. That two-view shape fit is now a fallback when both
+center estimates fail. The lift height check still applies.
+
+With both fixes, all five bricks connected and passed the RGB prefix
+check at a peak simulated load of 2.24 N. Independent final verification
+measured a worst position error of 0.446 mm and a worst orientation error
+of 1.144°, above the 1° limit. Both errors were on brick 5. Its residual
+orientation was mostly tilt (1.143°) with 0.042° of yaw error. The RGB
+prefix check compares position and yaw, which explains the different
+outcomes. The staggered three-brick replay still
+verified at 0.168 mm, 0.448°, and 2.24 N. These are focused simulation
+replays with the paired wrist cameras.
+
+### Measure settled tilt from RGB
+
+Add `--measure-tilt` to the camera-guided runner to log an experimental
+estimate after each accepted placement and at a final stability failure.
+The fitter projects the known straight body edges and measures their
+pixel distances from visible color boundaries. It solves for position,
+yaw, pitch, and roll together. At least two fresh camera views must
+contribute, all six parameters must be constrained by the observed
+edges, and each contributing view must fit within 1 px RMS. The report
+compares the RGB estimate with the simulator's plate-relative tilt.
+
+```powershell
+.\.venv\Scripts\python.exe -m simulation.vision_assembly --visual-pickup --visual-align --pose-fit contour --measure-tilt --target "builds/live-vision/scan-x5f9_q3x/target.json" --images builds/wrist-replay/settled-tilt-five
+```
+
+The saved five-brick replay estimated **1.072°** of settled tilt on
+brick 5 at the final check, compared with **1.143°** from MuJoCo at the
+same checkpoint. The three-brick staggered replay fully verified, and
+its largest final RGB tilt estimate was **0.533°**. Immediately after
+brick 4 in the five-brick replay, the estimate was **1.079°** against
+**0.954°** from MuJoCo. The observations distinguish these two final
+replicas, but the brick 4 estimate would have tripped a strict RGB
+1° threshold. This mode logs evidence to `replica-tilt-contour.json`
+while the existing verification and seating logic continues to govern
+motion.
+
+### Expanded scan, pose and recovery checks
+
+The live editor scans with overhead and two opposing oblique views by
+default. Use `--camera-guided` to launch the RGB feedback controller
+from an accepted target or `--no-third-view` to scan with two views.
+YOLO proposes masks. Calibrated geometry
+associates them and scores the visible foreground union across all views.
+A conflicted scan withholds the target. The planner still chooses the
+order and grip, and MuJoCo still checks contact, connection and stability.
+
+The editor and assembly share one window. The scan preview opens in a
+separate window with the captured RGB images and mask overlays. After planning,
+the workcell camera pulls back and a display copy animates the scanned
+bricks from top layer to bottom, ending at the real supply poses. The
+controller starts from its ordinary initial physics state. The three
+side panels switch from scan inputs to the two wrist cameras and the
+automatic overhead view. Press **P** to pause or resume a build, **X**
+to cancel, or **Back to design** after an attempt to return to the source.
+
+The optional corner fit matches observed silhouette corners to nearby
+projected corners of the 2×4 body. It uses calibrated PnP seeds and, when
+enough common features are visible, a triangulated seed. Nonlinear
+refinement weights pixel residuals with the rectifier's reprojection
+and focal uncertainty and rejects views with excessive error. In
+controlled tilted fixtures at 0° and 90°, position errors were about
+0.05–0.06 mm. These fixtures supplied a nearby pose seed. The corner fit
+can withhold on occlusion and its local uncertainty excludes feature
+association errors. With `--measure-tilt`, both the edge and corner
+estimates are recorded when available.
+
+`--guard-tilt` is experimental. It stops before another placement when
+both estimators agree beyond a 0.25° margin in two fresh captures. The
+independent 1° final verification remains in effect inside that margin
+or when the RGB evidence is incomplete. The staggered replay passed with
+the guard enabled. The stop leaves seated joints engaged.
+
+```powershell
+.\.venv\Scripts\python.exe -m simulation.vision_assembly --drop-demo
+.\.venv\Scripts\python.exe -m simulation.vision_demo --scene bridge --stress lighting
+```
+
+Re-pick requires the detached brick to be seen in the pickup region at
+two separate checkpoints. A physical drop was injected in simulation
+with a 30 ms jaw torque. The 0° target re-picked and verified at
+0.190 mm, 0.460°, and 2.20 N peak. A separate 90° run re-picked and then
+stopped at seating. The lighting stress replay recovered the exact bridge
+under a brightness gradient, color shift, blur and noise. A 40 ms timing
+skew withheld it. Physical calibration, timing and camera transport remain
+unmeasured.
+
+| Evaluation | Correct or verified | Withheld or failed | Wrong layouts accepted |
+| --- | ---: | ---: | ---: |
+| Matched frozen scan, two views | 38/40 | 2 | 0 |
+| Matched frozen scan, three views | 39/40 | 1 | 0 |
+| Archived difficult assembly cases, paired wrist | 1/23 | 22 | — |
+| New-family scan, three views | 7/8 | 1 | 0 |
+| New-family end-to-end assembly | 1/8 | 7 | 0 |
+
+The matched scan comparison used the same three-view scene files, taking
+the first two views for the two-camera run. Median inference plus mask
+transfer was 324 vs 535 ms, and median geometry time was 334 vs 961 ms.
+The previous diagonal wrist rig verified 2/23 on the archived assembly
+set. The paired rig recorded three insertion overloads and three
+engagement failures. The remaining failures included alignment,
+collisions, drops, RGB rejection, and final pose errors.
+The held-brick estimator also tries calibrated camera pairs when the
+combined outline fit fails. It rejects competing nearby poses that
+disagree. Replaying both assembly sets with this fallback produced the
+same pass counts.
+
+The eight new-family scenes used seed 1837 and excluded exact grid targets
+from the archived development and evaluation corpora. Their planned
+families include offset crosses, offset bridges, staggered ends, and
+offset turn towers. This is a small synthetic evaluation, with one
+perception rejection and six assembly failures after accepted scans.
+The saved reports are under `builds/wrist-replay` with the `phase4-`
+prefix.
+
+To replay the same 23 targets with the paired wrist controller:
+
+```powershell
+.\.venv\Scripts\python.exe -m benchmarks.vision_run builds/vision-yolo-occlusion-v2/layout-frozen-background.json builds/wrist-replay/paired-repeat.json --cases-from builds/wrist-replay/frozen-23-low-wrist.json --visual-pickup --visual-align --pose-fit contour --workers 4
+```
+
+The output records the last phase, connections, contact peak, retries,
+and final pose errors when available. Review the scan and assembly reports
+separately. Use a new output path to preserve the archived run.
+
+### Recover from a failed camera-guided placement
+
+At a stationary alignment checkpoint the controller waits for two
+additional RGB captures. If the evidence remains unusable while the
+brick is held, it screens an unload and return to the original pickup
+area in an independent copy of the current dynamics. It checks the
+grip during transfer and releases the brick close to the table. A
+successful return requires two fresh RGB observations before a re-pick.
+For alignment or engagement faults it also screens the alternate grip
+against the preserved prefix and the remaining planned paths, then
+rehearses that replacement grip in the isolated dynamics.
+In a staged alignment-fault replay the length grip exceeded 4 N in
+rehearsal. The arm retained the width grip and verified at 0.176 mm,
+0.203°, and 1.66 N in the live simulation.
+
+An injected persistent alignment dropout exercised this path on a
+single-brick build. It returned the brick to stock, re-picked it from
+RGB, and verified at **0.181 mm**, **0.338°**, and **1.98 N** peak.
+An empty-arm contact recovery and a collapsed-prefix repair also recheck
+surviving supports from RGB before continuing.
+
+```powershell
+.\.venv\Scripts\python.exe -m simulation.vision_assembly --visual-pickup --visual-align --guard-seating
+.\.venv\Scripts\python.exe -m simulation.vision_assembly --visual-pickup --visual-align --pose-fit contour --rework-top --target "builds/live-vision/scan-x5f9_q3x/target.json" --images builds/wrist-replay/rework-five
+```
+
+`--guard-seating` extends load-guided unloading to ordinary RGB
+placements. The hard simulated seating stop remains **4 N**. A force
+abort still terminates the press. Persistent contact or an obstructed
+loaded retreat also stops the build.
+
+`--rework-top` applies only to an isolated final pose failure with a
+verified prefix below the newest brick. It recaptures RGB, screens a
+small set of grips in a copy of the current workcell, and checks support
+motion and tensile load during a short vertical pull. The simulated
+stud clutch releases under load through the ordinary physics path.
+If no motion passes, the live arm
+halts and leaves the build in place. With `--images`, the
+`recovery-checkpoint.json` report lists the independently verified
+prefix and remaining target. It describes the paused state for inspection.
+Both options can also be enabled with `simulation.live_vision --camera-guided`.
+
+In the saved five-brick replay, the width-grip attempts could not secure
+both sides of the top brick and the length-grip attempt moved a bottom
+support in the copy. The live scene retained all five connections and
+the report independently verified the first four bricks. No removal
+motion passed screening for this layout.

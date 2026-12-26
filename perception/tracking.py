@@ -15,9 +15,10 @@ class Track:
 
 
 class PoseTracker:
-    def __init__(self, *, gate_m=.018, expiry_s=.3):
+    def __init__(self, *, gate_m=.018, expiry_s=.3, track_colors=False):
         self.gate_m = gate_m
         self.expiry_s = expiry_s
+        self.track_colors = track_colors
         self.last_s = -np.inf
         self.next_id = 0
         self.tracks = {}
@@ -32,6 +33,10 @@ class PoseTracker:
             positions = np.array([pose.position for pose in observations])
             previous = np.array([track.pose.position for track in live])
             costs = np.linalg.norm(previous[:, None] - positions, axis=2)
+            if self.track_colors:
+                old_colors = np.array([track.pose.color for track in live])
+                new_colors = np.array([pose.color for pose in observations])
+                costs[old_colors[:, None] != new_colors] = np.inf
             rows, cols = linear_sum_assignment(np.where(costs <= self.gate_m, costs, 1e6))
             matches = {col: (live[row], costs[row, col]) for row, col in zip(rows, cols)
                        if costs[row, col] <= self.gate_m}

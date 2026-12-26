@@ -62,7 +62,7 @@ class AccessCheck:
         self.routes[prefix] = sorted(choices, key=lambda c: c.score, reverse=True)
         return None
 
-    def screen(self, prefix, name, previous):
+    def screen(self, prefix, name, previous, *, pickup_yaw=90.):
         grip = GRIPS[name]
         b = prefix[-1]
         m, d = self.model, self.data
@@ -86,8 +86,12 @@ class AccessCheck:
         neighbours = np.flatnonzero(collision & np.isin(m.geom_bodyid, placed_ids))
         margin = .001
         part = d.joint(f"part{i}").qpos
-        pickup = grip.pickup_roll
-        source = np.array(self.supply[i]) - grip.offset*grip.direction(pickup)
+        brick_yaw = np.deg2rad(pickup_yaw)
+        pickup = brick_yaw % np.pi - np.pi/2 + grip.pickup_roll
+        if pickup > np.pi/2:
+            pickup -= np.pi
+        part[3:] = [np.cos(brick_yaw/2), 0., 0., np.sin(brick_yaw/2)]
+        source = np.array(self.supply[i]) - grip.offset*np.array([np.cos(pickup), np.sin(pickup)])
         yaw = grip.target_roll(b.yaw)
         side = grip.direction(yaw)
         dest = DEST + np.array([b.x, b.y])*PITCH - grip.offset*side
@@ -104,7 +108,7 @@ class AccessCheck:
                 seated = stage in ("insertion", "align")
                 offset, height = (carry_offset, carry_height) if seated else (grip.offset, PICK)
                 part[:3] = pose[:3, 3] + pose[:3, :3] @ [offset, 0, -height]
-                theta = (np.arctan2(pose[1, 0], pose[0, 0])+np.pi/2-pickup)/2
+                theta = (np.arctan2(pose[1, 0], pose[0, 0])+brick_yaw-pickup)/2
                 part[3:] = [np.cos(theta), 0, 0, np.sin(theta)]
             mujoco.mj_fwdPosition(m, d)
             if stage in ("insertion", "release", "clear") and neighbours.size:

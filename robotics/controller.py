@@ -23,17 +23,20 @@ class Controller:
         self.allowed = set()
         self.gripping = False
         self.dt = sim.model.opt.timestep
-        self.limits = sim.model.jnt_range[:6]
+        joints = sim.model.actuator_trnid[:, 0]
+        self.qpos_indices = sim.model.jnt_qposadr[joints]
+        self.dof_indices = sim.model.jnt_dofadr[joints]
+        self.limits = sim.model.jnt_range[joints]
         self.busy = False
         self.error = None
 
     @property
     def positions(self):
-        return self.sim.data.qpos[:6].copy()
+        return self.sim.data.qpos[self.qpos_indices]
 
     @property
     def velocities(self):
-        return self.sim.data.qvel[:6].copy()
+        return self.sim.data.qvel[self.dof_indices]
 
     def move(self, goal, speed=1.):
         goal = np.asarray(goal, dtype=float)

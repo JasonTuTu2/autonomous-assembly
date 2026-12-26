@@ -159,6 +159,14 @@ The cost of every possible pairing can be calculated once in 25 comparisons.
 
 ## Phase 4 · Translate pixel error into a length
 
+RGB silhouette fitting compares two sets of pixels for each view. If
+`P` is the union of the projected brick envelopes and `F` is the
+observed foreground, the error is `|P △ F| / |F|`. This counts both
+unexplained foreground and projected brick pixels with no support.
+The search compares the two best layouts because a tiny error can
+still leave the seam between same-color bricks ambiguous.
+[Phase 4 follow-up](../phase4.md#always-on-simulation-and-silhouette-recovery)
+
 At the overhead camera, focal length is about 521 pixels and a plate
 point is about 145 mm away. A one-pixel lateral error maps to roughly
 145/521 = 0.278 mm at that depth. A 0.25 mm alignment correction therefore
@@ -166,3 +174,25 @@ requires better than one pixel before accounting for calibration drift or
 occlusion. The oblique view adds a different depth constraint, while
 an inaccurate edge measurement can bias both rotation and position.
 See [calibration and camera stress](../phase4.md#calibration-and-camera-stress).
+
+In corner-based pose refinement, scale each pixel residual by its
+uncertainty. A 1 px residual at 0.5 px standard deviation contributes a
+squared normalized error of 4. At 1.0 px it contributes 1. Calibration
+uncertainty therefore lowers the influence of that observation. The fit
+uses rectification reprojection error and focal uncertainty, with focal
+error growing away from the principal point.
+[Pose fit](../phase4.md#expanded-scan-pose-and-recovery-checks)
+
+### Compare playback time and physics time
+
+One embedded build batch advances 64 steps × 0.5 ms = 32 ms of
+simulation. With a scheduled interval of 16 ms per batch, the nominal
+playback rate is 32/16 = 2× real time when the machine keeps up. Rendering
+and vision add wall-clock delay when they exceed that budget. In the
+single-brick replay, 20.08 s of simulation took 17.81 s from the end of
+the supply animation, or about 1.13 simulated seconds per wall second.
+
+A 320 × 240 sidebar preview contains 76,800 pixels, one quarter of
+the 307,200 pixels in a 640 × 480 perception frame. That is a pixel count
+comparison. Scene setup, GPU readback and UI updates also contribute
+to the render time. [Playback replay](journal.md#phase-4--playback-slows-when-every-camera-is-rendered)

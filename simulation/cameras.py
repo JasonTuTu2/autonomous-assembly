@@ -1,8 +1,11 @@
 """Two calibrated RGB views of the existing physics-based editor scene."""
+from time import perf_counter
+
 import mujoco
 import numpy as np
 
 from perception.camera import Camera, Frame, HEIGHT, VERTICAL_FOV, WIDTH
+from perception.stream import FrameStream
 from simulation.brick import numbers
 from simulation.editor import Editor, make_model
 from simulation.target import extract, plate_frame
@@ -12,6 +15,10 @@ CAMERAS = {
     "oblique": ((.105, -.125, .105), (0, 0, .012)),
 }
 THIRD_VIEW = "opposite"
+OVERHEAD_BACKUPS = {
+    "overhead-high-front": (.115, -.082, .245),
+    "overhead-high-rear": (-.125, .095, .235),
+}
 
 
 def camera_spec(name, position, look_at):
@@ -35,6 +42,12 @@ def camera_specs(origin=(0., 0., 0.), *, third=False):
             for name, (position, look_at) in views.items()]
 
 
+def overhead_backup_specs(origin):
+    """Elevated views looking across the plate from opposite sides."""
+    return [dict(camera_spec(name, origin+offset, origin+[0., 0., .016]), fovy="36")
+            for name, offset in OVERHEAD_BACKUPS.items()]
+
+
 def settled_scene(placements, *, third=False):
     editor = camera_editor(third=third)
     for x, y, turn in placements:
@@ -56,7 +69,7 @@ def capture_simulation(sim, *, names=CAMERAS):
     return frames
 
 
-def robot_occlusions(sim, names):
+def robot_occlusions(sim, names, *, resolution=(WIDTH, HEIGHT)):
     """Render a robot-only silhouette using link geometry and joint state."""
     model, data = sim.model, sim.data
     groups = model.geom_group.copy()
@@ -69,7 +82,7 @@ def robot_occlusions(sim, names):
     options.sitegroup[:] = 0
     try:
         model.geom_group[:] = np.where(visible_robot, 0, 5)
-        with mujoco.Renderer(model, height=HEIGHT, width=WIDTH) as renderer:
+        with sized_renderer(model, *resolution) as renderer:
             renderer.enable_segmentation_rendering()
             return {name: _robot_mask(renderer, data, name, options) for name in names}
     finally:
@@ -86,7 +99,80 @@ def capture_labels(editor, *, names=CAMERAS):
     return _capture(editor, labels=True, names=names)
 
 
+class SimulationCameraStream:
+    """Sample fixed views on the simulation owner thread with one render context."""
+
+    def __init__(self, scene, *, names=CAMERAS, period=.1, resolution=(WIDTH, HEIGHT)):
+        self.scene = scene
+        self.frames = FrameStream(names)
+        self.period = period
+        self.width, self.height = resolution
+        self.last_s = None
+        self.capture_sets = 0
+        self.render_time_s = 0.
+        self._capture_s = None
+        self._captured = {}
+
+    def __enter__(self):
+        self.renderer = sized_renderer(self.scene.model, self.width, self.height)
+        return self
+
+    def __exit__(self, *exc):
+        self.renderer.close()
+
+    def tick(self, now_s, *, force=False):
+        if self.last_s is not None:
+            if now_s < self.last_s:
+                self.frames.reset()
+            elif now_s == self.last_s or (not force and now_s-self.last_s < self.period):
+                return
+        frames = self._capture(now_s, self.frames.names)
+        self.frames.publish(frames, now_s=now_s)
+        self.last_s = now_s
+        self.capture_sets += 1
+
+    def checkpoint(self, now_s, names):
+        """Render only the requested views and restart the periodic sampling interval."""
+        if self.last_s is not None and now_s < self.last_s:
+            self.frames.reset()
+        self.last_s = now_s
+        return self._capture(now_s, names)
+
+    def _capture(self, now_s, names):
+        if now_s != self._capture_s:
+            self._capture_s = now_s
+            self._captured.clear()
+        missing = tuple(name for name in names if name not in self._captured)
+        if missing:
+            start = perf_counter()
+            frames, _ = _render(self.scene, self.renderer, labels=False,
+                                names=missing, timestamp=now_s)
+            self._captured.update((frame.camera.name, frame) for frame in frames)
+            self.render_time_s += perf_counter()-start
+        return tuple(self._captured[name] for name in names)
+
+    def read(self, now_s, names=None):
+        return self.frames.read(now_s=now_s, names=names)
+
+
+def sized_renderer(model, width, height):
+    visual = model.vis.global_
+    original = visual.offwidth, visual.offheight
+    try:
+        visual.offwidth = max(original[0], width)
+        visual.offheight = max(original[1], height)
+        return mujoco.Renderer(model, height=height, width=width)
+    finally:
+        visual.offwidth, visual.offheight = original
+
+
 def _capture(editor, *, labels, names=CAMERAS):
+    with mujoco.Renderer(editor.model, height=HEIGHT, width=WIDTH) as renderer:
+        return _render(editor, renderer, labels=labels, names=names,
+                       timestamp=float(editor.data.time))
+
+
+def _render(editor, renderer, *, labels, names, timestamp):
     model, data = editor.model, editor.data
     plate = plate_frame(data)
     inverse_rotation = plate[:3, :3].T
@@ -94,22 +180,21 @@ def _capture(editor, *, labels, names=CAMERAS):
     options.geomgroup[3] = 0
     frames = []
     labels_by_view = []
-    with mujoco.Renderer(model, height=HEIGHT, width=WIDTH) as renderer:
-        for name in names:
-            index = model.camera(name).id
-            focal = HEIGHT / (2 * np.tan(np.deg2rad(model.cam_fovy[index] / 2)))
-            center = inverse_rotation @ (data.cam_xpos[index] - plate[:3, 3])
-            # MuJoCo cameras are X right, Y up, looking along local -Z.
-            axes = inverse_rotation @ data.cam_xmat[index].reshape(3, 3)
-            axes = axes @ np.diag([1, -1, -1])
-            camera = Camera(name, WIDTH, HEIGHT, focal, center, axes)
-            renderer.update_scene(data, camera=name, scene_option=options)
-            frames.append(Frame(camera, renderer.render().copy(), float(data.time)))
-            if labels:
-                renderer.enable_depth_rendering()
-                depth = renderer.render()
-                renderer.enable_segmentation_rendering()
-                segmentation = renderer.render()
-                renderer.disable_segmentation_rendering()
-                labels_by_view.append((depth, segmentation))
+    for name in names:
+        index = model.camera(name).id
+        focal = renderer.height / (2 * np.tan(np.deg2rad(model.cam_fovy[index] / 2)))
+        center = inverse_rotation @ (data.cam_xpos[index] - plate[:3, 3])
+        # MuJoCo cameras are X right, Y up, looking along local -Z.
+        axes = inverse_rotation @ data.cam_xmat[index].reshape(3, 3)
+        axes = axes @ np.diag([1, -1, -1])
+        camera = Camera(name, renderer.width, renderer.height, focal, center, axes)
+        renderer.update_scene(data, camera=name, scene_option=options)
+        frames.append(Frame(camera, renderer.render(), timestamp))
+        if labels:
+            renderer.enable_depth_rendering()
+            depth = renderer.render()
+            renderer.enable_segmentation_rendering()
+            segmentation = renderer.render()
+            renderer.disable_segmentation_rendering()
+            labels_by_view.append((depth, segmentation))
     return tuple(frames), tuple(labels_by_view)

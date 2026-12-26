@@ -6,6 +6,7 @@ mujoco-core==4.2.0
 mujoco-studio==4.2.0
 mujoco-studio-wasm==4.2.0
 numpy==2.5.5
+opencv-contrib-python-headless==5.1.0.95
 packaging==26.4
 pluggy==1.7.0
 Pygments==2.21.0

@@ -184,6 +184,16 @@ If you can explain why the same bridge teaches us about control, constraints and
 
 ## Phase 4 · Camera evidence and insertion
 
+<details>
+<summary>Why can a two-view silhouette recover a stack and still withhold a touching pair?</summary>
+
+Distinct layers change how the brick union projects into the oblique
+view. Two arrangements of identically colored touching bricks can
+produce almost the same outer silhouette. A small projection error
+therefore needs a second check for the margin between the best layouts.
+[Phase 4 follow-up](../phase4.md#always-on-simulation-and-silhouette-recovery)
+</details>
+
 **Why can mask AP improve without a successful replica?** AP scores
 individual masks. Assembly requires an unambiguous paired layout,
 accurate position during motion, feasible insertion, and a verified
@@ -193,3 +203,22 @@ replica. Errors at any of those stages can stop the whole sequence.
 freshness, try a bounded recapture, and move an empty arm out of the
 view only along a screened route. Persistent uncertainty should prevent
 further placement. See the [camera guard](../phase4.md#45--camera-driven-assembly).
+
+**What happens when the third camera helps layout recovery but the robot
+still jams?** Report scan acceptance and verified assembly separately.
+Explain which inputs the scanner, planner, controller, and independent
+verifier use. [Matched experiment](../phase4.md#expanded-scan-pose-and-recovery-checks)
+
+**How can the camera panels update faster without changing how the arm
+seats a brick?** Draw smaller previews from the display scene. Keep the
+controller's calibrated images and timestamps tied to physics time.
+Compare wall time and simulated time on the same replay, then check that
+the alignment observations and build result agree.
+[Playback calculation](math.md#compare-playback-time-and-physics-time)
+
+**Why leave a five-brick replica in place if the top brick missed its
+angle tolerance?** Final verification can fail on pose even when every
+brick is connected. Screen a new grip and pull in a copy of the workcell.
+If the grip fails or a support shifts in rehearsal, stop with the
+assembled prefix intact.
+[Repair replay](../phase4.md#recover-from-a-failed-camera-guided-placement)

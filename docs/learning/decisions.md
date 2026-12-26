@@ -123,9 +123,42 @@ See the [selection rule](../phase3.md#choosing-the-grasp-for-each-placement).
 
 ## Phase 4 · Gate motion on camera agreement
 
+Keep the continuous feed separate from inference requests. A camera
+producer timestamps frames as it captures them. The consumer checks
+frame age and the difference between camera timestamps before pairing
+views. A late image from a still connected camera can be as misleading
+as an absent image during arm motion.
+[Phase 4 follow-up](../phase4.md#always-on-simulation-and-silhouette-recovery)
+
 A stronger detector raised mask AP50 from 0.659 to 0.797. Exact paired
 layouts rose from 1/40 to 6/40. The planner needs a coherent layout,
 so the camera stage rejects conflicting views and ambiguous assignments.
 The physical loop also retains its independent force and contact limits.
 See the [Phase 4 replay](../phase4.md#45--camera-driven-assembly) for the
 cases that still stop before verification.
+
+Use opposite oblique views by default in the live scan. Compare camera rigs
+on identical images and count a withheld target separately from a wrong
+acceptance. The [matched replay](../phase4.md#expanded-scan-pose-and-recovery-checks)
+shows the coverage and processing-time trade-off.
+
+### Give the previews and the controller different capture schedules
+
+The editor freezes a full-resolution scan when the operator presses **V**.
+During RGB assembly, the controller samples the held-brick tracking views
+and captures the other views at the checkpoints that need them. The
+sidebar renders three smaller previews from the display scene on its own
+schedule. This keeps camera selection and the supply animation independent
+of the evidence used to move the arm. A pause in the interface can still
+occur during synchronous vision work.
+[Workcell code path](walkthrough.md#phase-4--follow-rgb-into-a-robot-move)
+
+### Screen a repair before disturbing the replica
+
+A fresh RGB survey must confirm the remaining supports before the
+controller relies on them again. A top-brick repair also rehearses the
+grip and initial pull in a simulator copy. A candidate that moves a
+support or loses the grip is rejected before the live workcell moves.
+This can leave the operator with a connected replica that
+missed its final pose tolerance, and preserves the assembly for inspection.
+[Recovery rules and replay](../phase4.md#recover-from-a-failed-camera-guided-placement)

@@ -14,14 +14,19 @@ from simulation.target import plate_frame
 
 SCENES = {
     "single": ((0, 0, 1),),
+    "single-flat": ((0, 0, 0),),
     "touching": ((-2, 0, 0), (2, 0, 0)),
     "bridge": ((0, -2, 1), (0, 2, 1), (0, 0, 1)),
 }
 STRESS = {
     "noise": Effects(noise=3, exposure=.8),
+    "lighting": Effects(noise=2, exposure=.85, light_gradient=.20, blur_px=.55,
+                        white_balance=(1.06, .92, .86)),
     "calibration": Effects(radial=.05, focal_error=.01),
     "dropout": Effects(),
     "latency": Effects(latency_s=.2),
+    "mount": Effects(mount_position_sigma_m=.0003, mount_angle_sigma_deg=.15),
+    "skew": Effects(),
 }
 
 
@@ -68,7 +73,8 @@ def main():
     frames = capture(editor)
     if args.stress:
         frames = perturb(frames, STRESS[args.stress], np.random.default_rng(42),
-                         missing=("oblique",) if args.stress == "dropout" else ())
+                         missing=("oblique",) if args.stress == "dropout" else (),
+                         extra_delay={"oblique": .04} if args.stress == "skew" else None)
     if args.images is not None:
         save_images(args.images, frames)
     try:

@@ -1,9 +1,10 @@
 """Fit color-separated upright 2x4 bricks from two calibrated RGB images."""
 from dataclasses import dataclass
-from itertools import product
+from itertools import combinations, product
 
 import numpy as np
 from scipy.optimize import least_squares
+from scipy.spatial.transform import Rotation
 
 from perception.camera import validate_pair
 from planning.sequence import dependencies
@@ -29,6 +30,8 @@ GRID = tuple(Brick(x, y, layer, yaw)
 GRID_POSES = np.array([(b.x*PITCH, b.y*PITCH, b.layer*HEIGHT, b.yaw) for b in GRID])
 GRID_POINTS = np.stack([POINTS @ yaw_matrix(p[3]).T + p[:3] for p in GRID_POSES])
 OUTWARD = np.array([-1, -1, 1, 1])
+SUPPORT_DIRECTIONS = np.column_stack((np.cos(np.arange(12)*np.pi/6),
+                                      np.sin(np.arange(12)*np.pi/6)))
 
 
 @dataclass(frozen=True)
@@ -37,21 +40,26 @@ class Estimate:
     brick: Brick
     position: np.ndarray
     yaw: float
-    rms_pixels: float
+    rms_pixels: float | None
     position_sigma_mm: float | None = None
     yaw_sigma_deg: float | None = None
 
 
-def boxes(rgb):
-    """Return one tight bounding box per visible palette color."""
+def color_labels(rgb):
     rgb = rgb.astype(float)
     low = rgb.min(axis=2)
     span = rgb.max(axis=2) - low
     chroma = (rgb - low[..., None]) / np.maximum(span[..., None], 1)
     labels = np.argmin(np.sum((chroma[..., None, :] - PALETTE)**2, axis=-1), axis=2)
+    return np.where(span >= 45, labels, -1)
+
+
+def boxes(rgb):
+    """Return one tight bounding box per visible palette color."""
+    labels = color_labels(rgb)
     result = {}
     for color in range(len(PALETTE)):
-        rows, cols = np.where((labels == color) & (span >= 45))
+        rows, cols = np.where(labels == color)
         if len(rows) >= 40:
             result[color] = np.array([cols.min(), rows.min(), cols.max(), rows.max()])
     return result
@@ -147,6 +155,59 @@ def locate_color(frames, color, seed, *, occlusions=None):
     return pose
 
 
+def locate_color_from_pairs(frames, color, seed, *, occlusions=None):
+    """Use a two-view fit when an extra view gives a clipped outline."""
+    validate_pair(frames)
+    poses = []
+    for pair in combinations(frames, 2):
+        if pair[0].camera.name == pair[1].camera.name:
+            continue
+        try:
+            pose = locate_color(pair, color, seed, occlusions=occlusions)
+        except ValueError:
+            continue
+        if np.linalg.norm(pose[:3]-seed[:3]) <= .003:
+            poses.append(pose)
+    if not poses or any(np.linalg.norm(a[:3]-b[:3]) > .0008
+                         or abs((a[3]-b[3]+90) % 180-90) > 3.
+                         for a, b in combinations(poses, 2)):
+        raise ValueError("No consistent nearby held-brick pose from camera pairs")
+    return np.median(poses, axis=0)
+
+
+def refine_brick_shape(frames, color, pose, *, tilt_prior=(0., 0.)):
+    """Refine a color-separated brick pose using multiple image directions."""
+    directions = SUPPORT_DIRECTIONS.T
+    cameras, observed = [], []
+    for view in frames:
+        y, x = np.nonzero(color_labels(view.rgb) == color)
+        if len(x) >= 40:
+            observed.append((np.column_stack((x, y)) @ directions).max(axis=0))
+            cameras.append(view.camera)
+    if len(cameras) < 2:
+        return pose
+    observed = np.stack(observed)
+
+    def residual(parameters):
+        rotation = Rotation.from_euler("ZYX", parameters[[3, 5, 4]], degrees=True)
+        points = rotation.apply(POINTS) + parameters[:3]
+        return np.stack([(camera.project(points) @ directions).max(axis=0)
+                         for camera in cameras])-observed
+
+    start = np.r_[pose, 0., 0.]
+    visible = residual(start) <= 2.5
+    if np.count_nonzero(visible) < 12:
+        return pose
+    limit = np.array([.001, .001, .001, 2., 4., 4.])
+    fit = least_squares(lambda q: np.r_[residual(q)[visible], .15*(q[4:]-tilt_prior)],
+                        start, bounds=(start-limit, start+limit),
+                        x_scale=[.001, .001, .001, 2., 2., 2.], loss="soft_l1")
+    if (not fit.success or np.any(np.abs(fit.x-start) > .99*limit)
+            or np.sqrt(np.mean(residual(fit.x)[visible]**2)) > 1.3):
+        return pose
+    return fit.x[:4]
+
+
 def clipped_region_support(occlusion, edge, full, visible):
     """Fraction of the missing box strip covered by the projected robot."""
     strip = full.copy()
@@ -159,17 +220,30 @@ def clipped_region_support(occlusion, edge, full, visible):
     return float(region.mean()) if region.size else 0.
 
 
-def locate_color_centre(frames, color):
+def locate_color_centre(frames, color, *, near=None):
     """Estimate the center of a visible color region for coarse lift checks."""
     validate_pair(frames)
     rays, origins = [], []
     for view in frames:
-        box = boxes(view.rgb).get(color)
+        camera = view.camera
+        image = view.rgb
+        origin = np.zeros(2, dtype=int)
+        if near is not None:
+            try:
+                pixel = camera.project(near)
+            except ValueError:
+                continue
+            size = [camera.width, camera.height]
+            origin = np.clip(np.floor(pixel-96).astype(int), 0, size)
+            right, bottom = np.clip(np.ceil(pixel+96).astype(int), 0, size)
+            image = image[origin[1]:bottom, origin[0]:right]
+            if not image.size:
+                continue
+        box = boxes(image).get(color)
         if box is None:
             continue
-        camera = view.camera
         principal = (np.array([camera.width, camera.height])-1)/2
-        pixel = (box[:2]+box[2:])/2
+        pixel = (box[:2]+box[2:])/2 + origin
         ray = camera.axes @ np.r_[(pixel-principal)/camera.focal, 1.]
         ray /= np.linalg.norm(ray)
         rays.append(np.eye(3)-np.outer(ray, ray))

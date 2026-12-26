@@ -271,9 +271,31 @@ Which layout became possible when the gripper could change orientation?
 
 ## Phase 4 · Follow RGB into a robot move
 
-Run the [camera-driven assembly demo](../phase4.md#45--camera-driven-assembly).
-The source cameras produce an unordered grid target. The existing planner
-chooses a build order and grip. Supply cameras check the pickup. The
-replica cameras estimate held-brick slip, then check the settled
-placement after withdrawal. Compare the terminal's camera estimates
-with the final simulator verification. They measure different things.
+Run the editor from PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe -m simulation.live_vision --camera-guided
+```
+
+1. Press **6**, **Enter**, then **V** for a single-brick test. In
+   `live_vision.scan_frames`, **V** freezes three calibrated RGB views.
+   The WSL scanner proposes masks with YOLO. Geometry associates views
+   and fits the visible brick union before saving an unordered grid
+   target. [Editor entry point](../../simulation/live_vision.py)
+2. The structural planner chooses an order and grip. In the same window,
+   `SupplyHandoff` moves the display copies from the scanned design to
+   their supply poses before the controller starts. The three sidebar
+   views are rendered separately from the controller's RGB inputs.
+   [Workcell view](../../simulation/live_workcell.py)
+3. In the camera-guided build, supply views confirm the pickup and lift.
+   Fixed views estimate held-brick slip, and the wrist pair checks
+   alignment near the studs. After withdrawal, RGB checks the placed
+   prefix. MuJoCo supplies contact forces, stud engagement and the final
+   stability and pose check. [RGB assembly loop](../../simulation/vision_assembly.py)
+
+Run without `--camera-guided` for the default simulator-assisted
+rehearsal and playback. In both modes, planning and assembly messages
+appear in the terminal and in the scan folder's `build.log`. The scan
+preview opens automatically. Use **Scan result** to reopen it and
+**Back to design** after an attempt to edit again.
+[Commands and replay results](../phase4.md#expanded-scan-pose-and-recovery-checks)

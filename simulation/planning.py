@@ -2,7 +2,7 @@
 from time import perf_counter
 from dataclasses import replace
 
-from planning.sequence import dependencies, plan
+from planning.sequence import dependencies, enclosed_bricks, plan
 from planning.structure import PLATE_HALF, Target
 from simulation.editor import Editor, SAVE
 from simulation.target import extract
@@ -37,7 +37,7 @@ class StabilityCheck:
         return None
 
 
-def structural_plan(target, *, robot=False, supply=None):
+def structural_plan(target, *, robot=False, supply=None, prefer_open_slots=False):
     start = perf_counter()
     graph = dependencies(target)
     stable = StabilityCheck()
@@ -46,8 +46,16 @@ def structural_plan(target, *, robot=False, supply=None):
         from robotics.assembly import SUPPLY
         access = AccessCheck(len(target.bricks), SUPPLY if supply is None else supply)
         locations = {(b.x, b.y, b.layer, b.yaw) for b in target.bricks}
+        enclosed = enclosed_bricks(target, crosswise_only=not prefer_open_slots)
+
+        def priority(brick):
+            # Visual alignment needs room to correct the held brick before descending.
+            # The access check can still reject a center-first route and try another order.
+            side_order = (brick not in enclosed) if prefer_open_slots else (brick in enclosed)
+            return side_order, access.priority(brick, locations)
+
         result = plan(target, lambda prefix: access(prefix) or stable(prefix),
-                      priority=lambda b: access.priority(b, locations))
+                      priority=priority)
         result = replace(result, grips=access.selected(result.order))
     else:
         result = plan(target, stable)

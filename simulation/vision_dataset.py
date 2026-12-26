@@ -5,7 +5,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from planning.structure import PLATE_HALF, cells
+from planning.structure import PLATE_HALF, Target, cells
 from simulation.cameras import CAMERAS, THIRD_VIEW, capture_labels, settled_scene
 from simulation.editor import NAMES
 from simulation.target import plate_frame
@@ -36,6 +36,17 @@ EXTRA_DEVELOPMENT = {
 STACK_DEVELOPMENT = {
     "alternating-offset": ((0, 0, 0), (1, 0, 0), (1, 0, 0), (0, 0, 0)),
     "long-offset": ((-1, 0, 0), (0, 0, 0), (1, 0, 0), (1, 0, 0)),
+}
+OCCLUSION_DEVELOPMENT = {
+    "back-and-forth": ((0, 0, 0), (1, 0, 0), (0, 0, 0), (1, 0, 0)),
+    "rotated-offset": ((0, 0, 0), (1, 0, 1), (1, 1, 1)),
+    "five-level-offset": ((0, 0, 0), (0, 0, 0), (1, 0, 0), (2, 0, 0), (1, 0, 0)),
+}
+FRESH_HOLDOUT = {
+    "offset-cross": ((0, 0, 0), (1, 0, 1)),
+    "staggered-ends": ((0, 0, 0), (-3, 1, 1), (3, -1, 1)),
+    "offset-bridge": ((-2, 0, 0), (2, 0, 0), (1, 0, 0)),
+    "offset-turn-tower": ((0, 0, 0), (1, 0, 0), (1, 0, 1)),
 }
 
 
@@ -115,14 +126,20 @@ def annotations(editor, *, third=False):
     )
 
 
-def generate(output, *, seed, per_template, expanded=False, third=False, stacks=False):
+def generate(output, *, seed, per_template, expanded=False, third=False, stacks=False,
+             occlusion=False, holdout_only=False, exclude=()):
     if per_template < 1:
         raise ValueError("Samples per template must be positive")
     splits = TEMPLATES
     if expanded:
         splits = {**splits, "development": {**splits["development"], **EXTRA_DEVELOPMENT}}
-    if stacks:
-        splits = {**splits, "development": {**splits["development"], **STACK_DEVELOPMENT}}
+    curricula = {**(STACK_DEVELOPMENT if stacks else {}),
+                 **(OCCLUSION_DEVELOPMENT if occlusion else {})}
+    if curricula:
+        splits = {**splits, "development": {**splits["development"], **curricula}}
+    if holdout_only:
+        splits = {"heldout": FRESH_HOLDOUT}
+    seen = set(exclude)
     layouts = {name: variants(template) for templates in splits.values()
                for name, template in templates.items()}
     if per_template > min(map(len, layouts.values())):
@@ -134,17 +151,21 @@ def generate(output, *, seed, per_template, expanded=False, third=False, stacks=
         directory = output / split
         directory.mkdir()
         for name in templates:
-            curriculum = name in STACK_DEVELOPMENT
-            selections = (rng.permutation(len(layouts[name])) if curriculum else
+            curriculum = name in curricula
+            selections = (rng.permutation(len(layouts[name])) if curriculum or exclude else
                           rng.choice(len(layouts[name]), per_template, replace=False))
             i = 0
             for selection in selections:
                 try:
                     editor, target = settled_scene(layouts[name][selection], third=third)
                 except ValueError:
-                    if not curriculum:
+                    if not (curriculum or holdout_only):
                         raise
                     continue
+                if target in seen:
+                    continue
+                if exclude:
+                    seen.add(target)
                 same_color = i % 2 == 0
                 appearance(editor, rng, same_color=same_color)
                 np.savez_compressed(directory / f"{name}-{i:03d}.npz",
@@ -169,10 +190,26 @@ def main():
     parser.add_argument("--third-view", action="store_true")
     parser.add_argument("--stack-curriculum", action="store_true",
                         help="Include additional development-only offset stacks")
+    parser.add_argument("--occlusion-curriculum", action="store_true",
+                        help="Include development-only multi-level occlusion scenes")
+    parser.add_argument("--holdout-only", action="store_true",
+                        help="Generate only the separate four-family evaluation set")
+    parser.add_argument("--exclude-layouts", type=Path, action="append", default=[],
+                        help="Exclude exact targets found in NPZ files below this directory")
     args = parser.parse_args()
     try:
+        excluded = set()
+        for folder in args.exclude_layouts:
+            paths = sorted(folder.rglob("*.npz"))
+            if not paths:
+                raise ValueError(f"No NPZ files to exclude in {folder}")
+            for path in paths:
+                with np.load(path, allow_pickle=False) as previous:
+                    excluded.add(Target.loads(str(previous["target_json"])))
         count = generate(args.output, seed=args.seed, per_template=args.per_template,
-                         expanded=args.expanded, third=args.third_view, stacks=args.stack_curriculum)
+                         expanded=args.expanded, third=args.third_view, stacks=args.stack_curriculum,
+                         occlusion=args.occlusion_curriculum, holdout_only=args.holdout_only,
+                         exclude=excluded)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(f"Saved {count} paired scenes to {args.output}")

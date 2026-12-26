@@ -152,3 +152,42 @@ A 0.3 mm clearance let the centered single placement pass. The same
 allowance did not solve the multi-brick failures. Keep the original
 force limit and inspect the pose, pressure, and release traces together.
 The [live replay](../phase4.md#45--camera-driven-assembly) records the outcomes.
+
+Sampling throughout motion did not by itself eliminate insertion failures.
+A second low camera correction reduced the frozen camera-guided replay from
+three verified layouts to zero and was removed. The target detector improved
+after fitting complete silhouettes instead of relaxing the per-brick clipping
+rules. The first clipping experiment admitted wrong layouts.
+[Phase 4 follow-up](../phase4.md#always-on-simulation-and-silhouette-recovery)
+
+The paired wrist cameras helped the saved five-brick build reach final
+verification. On the archived 23 difficult layouts they verified one
+build, compared with two for the diagonal wrist rig. The successful
+focused case did not predict performance across the full replay.
+[Replay results](../phase4.md#expanded-scan-pose-and-recovery-checks)
+
+## Phase 4 · A connected replica can still fail verification
+
+An early five-brick replay connected the fourth brick and stopped when
+too few views agreed on the first brick in the placed prefix. Later
+support-aware checks reached all five placements. The final check still
+halted at 0.446 mm and 1.144°, beyond the 1° limit. The optional repair
+screen then rejected grips that lost the top brick or moved a support in
+the rehearsal, leaving all five connections in the live simulation.
+[Occlusion replay](../phase4.md#verify-a-support-hidden-from-overhead) and
+[repair outcome](../phase4.md#recover-from-a-failed-camera-guided-placement)
+
+## Phase 4 · Playback slows when every camera is rendered
+
+The single-window build rendered the full rig during motion, and the
+sidebar repeated cached perception frames. Display-only previews and
+selective full-resolution captures reduced the same single-brick RGB
+replay from 32.81 to 17.81 wall seconds after the supply animation. Both
+runs used 20.08 simulated seconds and recorded 19 held-brick observations.
+This measures local playback on one simulated layout. The replay logs
+are under `builds/wrist-replay/workcell-playback-*.log`.
+
+The camera stream regression checks that a checkpoint renders only the
+requested views, reuses a capture from the same instant and still
+refreshes tracking at its next sampling interval.
+[Camera stream tests](../../tests/test_vision_assembly.py)

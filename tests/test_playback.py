@@ -13,6 +13,9 @@ def test_build_speed_toggle(monkeypatch):
     frames = []
 
     def launch(model, data, key_callback, **kwargs):
+        for name in ("gripper-face-side", "gripper-face-end"):
+            assert model.camera(name).bodyid[0] == model.body("gripper").id
+
         def running():
             key = next(keys, None)
             if key is None:

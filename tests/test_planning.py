@@ -4,7 +4,7 @@ import pytest
 from planning.structure import Brick, Target
 from planning.sequence import plan
 from simulation.editor import Editor
-from simulation.planning import StabilityCheck, from_editor
+from simulation.planning import StabilityCheck, from_editor, structural_plan
 from simulation.target import extract
 
 
@@ -64,3 +64,17 @@ def test_access_changes_grip_for_side_by_side_jaw_obstruction():
         check.screen((a,b), "width", check.routes[(a,)][0])
     assert check((a, b)) is None
     assert check.selected((a,b)) == ("width", "length")
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+def test_visual_slot_plan_places_center_before_either_side(axis):
+    if axis == 0:
+        left, center, right = Brick(-3, 0, 0, 90), Brick(0, 0, 0, 0), Brick(3, 0, 0, 90)
+    else:
+        left, center, right = Brick(0, -3, 0, 0), Brick(0, 0, 0, 90), Brick(0, 3, 0, 0)
+    upper = Brick(0, 0, 1, center.yaw)
+    result = structural_plan(Target((right, upper, center, left)),
+                             robot=True, prefer_open_slots=True)
+    assert result.order[0] == center
+    assert set(result.order[1:3]) == {left, right}
+    assert result.order[3] == upper

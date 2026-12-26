@@ -86,7 +86,11 @@ def main():
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
         return
+    from simulation.gap_camera_concept import wrist_face_camera_specs
+
+    wrist_cameras = wrist_face_camera_specs()
     assembly = None
+    rehearsal_failure = ""
     if args.build_target:
         from pathlib import Path
         from planning.structure import Target
@@ -98,8 +102,14 @@ def main():
             plan = structural_plan(target, robot=True)
             rows = plan.instructions()
             if args.rehearse:
-                from simulation.rehearsal import rehearsal
-                rows = rehearsal(target, plan.order, rows)
+                from simulation.rehearsal import RehearsalRejected, rehearsal
+                try:
+                    rows = rehearsal(target, plan.order, rows)
+                except RehearsalRejected as exc:
+                    rehearsal_failure = exc.planned_failure
+                    print(exc, flush=True)
+                    print("Opening paused simulation replay of the failed plan. Press P to replay.",
+                          flush=True)
             if args.grips:
                 if len(args.grips) != len(rows):
                     raise ValueError("Specify one grip per planned placement")
@@ -109,7 +119,7 @@ def main():
                     previous = access.screen(plan.order[:i], grip, previous)
                 rows = tuple((*row[:4], grip) for row, grip in zip(rows, args.grips, strict=True))
                 print("Screened requested grips:", ", ".join(args.grips), flush=True)
-            assembly = Assembly(rows, target=target)
+            assembly = Assembly(rows, target=target, cameras=wrist_cameras)
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
     elif args.grip_demo:
@@ -117,7 +127,7 @@ def main():
         from simulation.planning import structural_plan
         target = Target((Brick(-1, 0, 0, 90), Brick(1, 0, 0, 90)))
         plan = structural_plan(target, robot=True)
-        assembly = Assembly(plan.instructions(), target=target)
+        assembly = Assembly(plan.instructions(), target=target, cameras=wrist_cameras)
     elif args.editor:
         from simulation.editor import run_editor
         instructions = run_editor()
@@ -125,9 +135,9 @@ def main():
             return
         if isinstance(instructions, tuple):
             rows, target = instructions
-            assembly = Assembly(rows, target=target)
+            assembly = Assembly(rows, target=target, cameras=wrist_cameras)
         else:
-            assembly = Assembly(instructions)
+            assembly = Assembly(instructions, cameras=wrist_cameras)
     elif args.drop_demo or args.spin_demo:
         from simulation.drop_demo import drop_demo
         assembly = Assembly()
@@ -138,7 +148,7 @@ def main():
         from simulation.repair_demo import tower_scene, scattered_checkpoint
         assembly = tower_scene()
     elif args.assembly:
-        assembly = Assembly(SEQUENCES[args.assembly])
+        assembly = Assembly(SEQUENCES[args.assembly], cameras=wrist_cameras)
     if args.bricks:
         from simulation.brick_lab import run_lab
         return run_lab()
@@ -157,10 +167,11 @@ def main():
     keys = SimpleQueue()
     selected = None
     notice = ""
-    if args.autoplay:
+    autoplay = args.autoplay and not rehearsal_failure
+    if autoplay:
         sim.paused = False
-    print(f"{'Running' if args.autoplay else 'Paused'}. P run/pause | R reset | X stop", flush=True)
-    playback = 4 if args.autoplay else 1
+    print(f"{'Running' if autoplay else 'Paused'}. P run/pause | R reset | X stop", flush=True)
+    playback = 4 if autoplay else 1
     if assembly:
         print("9 toggles build playback between 1x and 4x", flush=True)
     if not trial:
@@ -264,6 +275,8 @@ def main():
                 if assembly.recovery.events and not assembly.recovery.terminal:
                     last = assembly.recovery.events[-1]
                     detail += f"\nRetries {sum(assembly.recovery.attempts.values())} | {last.action}"
+                if rehearsal_failure:
+                    detail += f"\nFailed rehearsal replay | {rehearsal_failure}"
             elif trial:
                 detail = "Block demo | P run/pause | Manual keys disabled"
             else:

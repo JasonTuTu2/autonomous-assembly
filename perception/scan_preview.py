@@ -10,7 +10,8 @@ from ultralytics import YOLO
 
 from perception.camera import Camera
 from perception.evaluate_layout import yolo_detector
-from perception.instance_layout import combine_views, recover_with_proposals
+from perception.instance_layout import combine_views, recover_three_views, recover_with_proposals
+from perception.silhouette import recover_silhouette
 from perception.train_segmentation import overlay
 
 
@@ -25,11 +26,12 @@ def preview(directory):
         raise RuntimeError("Open the demo with the configured ROCm WSL environment")
     device = torch.device("cuda", torch.cuda.current_device())
     model = YOLO("builds/vision-yolo-640/yolo/weights/last.pt")
+    recover = recover_three_views if len(cameras) == 3 else recover_with_proposals
     detect = yolo_detector(model, device, size=640, proposals=True)
     proposals = [detect(image) for image in rgb]
     try:
         try:
-            target, estimates = recover_with_proposals(cameras, proposals)
+            target, _ = recover(cameras, proposals)
         except ValueError:
             try:
                 secondary_path = Path("builds/vision-yolo-expanded/yolo/weights/last.pt")
@@ -37,22 +39,43 @@ def preview(directory):
                     raise
                 secondary = yolo_detector(YOLO(str(secondary_path)), device, size=480, proposals=True)
                 proposals = combine_views(proposals, [secondary(image) for image in rgb])
-                target, estimates = recover_with_proposals(cameras, proposals)
+                target, _ = recover(cameras, proposals)
             except ValueError:
                 stack_path = Path("builds/vision-yolo-stacks/yolo/weights/last.pt")
                 if not stack_path.is_file():
                     raise
                 stack = yolo_detector(YOLO(str(stack_path)), device, size=640, proposals=True)
                 proposals = [stack(image) for image in rgb]
-                target, estimates = recover_with_proposals(cameras, proposals)
+                try:
+                    target, _ = recover(cameras, proposals)
+                except ValueError:
+                    occlusion_path = Path("builds/vision-yolo-occlusion-v2/yolo/weights/last.pt")
+                    if not occlusion_path.is_file():
+                        raise
+                    detect_occlusion = yolo_detector(YOLO(str(occlusion_path)), device, size=640,
+                                                     proposals=True)
+                    proposals = [detect_occlusion(image) for image in rgb]
+                    target, _ = recover(cameras, proposals)
     except ValueError as exc:
-        status = "Layout withheld"
+        target = None
         detail = str(exc)
+    try:
+        geometric = recover_silhouette(cameras, rgb)
+    except ValueError:
+        pass
     else:
-        status = f"Recovered {len(estimates)} brick(s)"
+        if target is None:
+            target = geometric
+        elif target != geometric:
+            target = None
+            detail = "Instance masks and colored silhouettes disagree"
+    if target is not None:
+        status = f"Recovered {len(target.bricks)} brick(s)"
         detail = " | ".join(f"({b.x}, {b.y})  layer {b.layer}  yaw {b.yaw}°" for b in target.bricks)
         (directory / "target.json").write_text(target.dumps()+"\n", encoding="utf8")
-    canvas = Image.new("RGB", (992, 862), "#151b25")
+    else:
+        status = "Layout withheld"
+    canvas = Image.new("RGB", (16+488*len(cameras), 862), "#151b25")
     draw = ImageDraw.Draw(canvas)
     title = ImageFont.load_default(size=24)
     body = ImageFont.load_default(size=17)

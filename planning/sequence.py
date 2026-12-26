@@ -24,6 +24,21 @@ def bottom_up(target):
     return tuple(sorted(target.bricks, key=lambda b: (b.layer, b.x, b.y, b.yaw)))
 
 
+def enclosed_bricks(target, *, crosswise_only=False):
+    """Identify bricks with a same-layer neighbor against each of two opposing faces."""
+    result = set()
+    footprints = {brick: brick.footprint for brick in target.bricks}
+    for brick, footprint in footprints.items():
+        neighbors = set().union(*(cells for other, cells in footprints.items()
+                                  if other.layer == brick.layer and other != brick
+                                  and (not crosswise_only or other.yaw != brick.yaw)))
+        faces = {(dx, dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                 if any((x+dx, y+dy) in neighbors for x, y in footprint)}
+        if any((dx, dy) in faces and (-dx, -dy) in faces for dx, dy in ((1, 0), (0, 1))):
+            result.add(brick)
+    return result
+
+
 @dataclass(frozen=True)
 class Plan:
     order: tuple[Brick, ...]

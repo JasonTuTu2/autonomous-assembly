@@ -75,22 +75,40 @@ To generate paired training and held-out samples in a new directory:
 The [brick segmentation benchmark](docs/phase4.md#43--brick-instance-segmentation)
 trains and compares Mask R-CNN and YOLO using the ROCm environment.
 
-Build a layout and inspect the two camera images and YOLO masks:
+Build a layout and inspect the three camera images and YOLO masks:
 
     .\.venv\Scripts\python.exe -m simulation.live_vision
 
-Press **6** to add a brick, **Enter** to place it, and **V** to scan.
-The preview opens when WSL finishes inference. An accepted scan starts a
-headless rehearsal. If it verifies, the robot viewer opens and plays the
-same grip sequence at 4× speed. The scan folder's `build.log` records
-rehearsal and viewer progress.
-After verification, the empty arm returns to its home position along a
-collision-checked path.
+Press **6** to add a brick and **Enter** to place it. Press **V** to capture
+the current views for YOLO. The scan opens in a separate window with the
+three RGB images and their three mask overlays. After an accepted scan,
+the same workcell view pulls back to
+reveal the arm while the design bricks animate into their pickup slots.
+The right panels switch to the two wrist views and the overhead view.
+The default build rehearses the plan before showing it in motion. If
+rehearsal fails, press **P** to watch the paused replay. Once the build
+finishes, **Scan result** can reopen the preview and
+**Back to design** restores the original editor. Each scan has a
+`scan.log` and each attempted build has a `build.log`.
 Add `--preview-only` to inspect scans without starting a build.
+
+The default scan uses an overhead view and two opposing oblique views.
+Use `--no-third-view` to scan with two cameras. Add
+`--camera-guided` to run the RGB feedback controller on an accepted
+scan. This controller starts automatically and shows where a build
+stops if it cannot verify the replica.
 
 Run the camera-driven single-brick assembly in native Windows:
 
-    .\.venv\Scripts\python.exe -m simulation.vision_assembly --visual-pickup --visual-align
+    .\.venv\Scripts\python.exe -m simulation.vision_assembly --visual-pickup --visual-align --pose-fit auto --viewer
+
+The window shows the moving arm and three live RGB camera views. Use the
+dropdown above each view to switch cameras. In the workcell view,
+left-drag to orbit, right-drag to pan, and scroll to zoom. Maximize the
+window or press **F11** to enlarge both the workcell and the camera views.
+
+Run `.\.venv\Scripts\python.exe -m simulation.vision_assembly --drop-demo`
+to watch a simulated drop, two fresh RGB recovery captures, and a re-pick.
 
 See [the live camera checks](docs/phase4.md#45--camera-driven-assembly) for
 the learned target export and multi-brick replay results.

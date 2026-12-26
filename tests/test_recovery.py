@@ -148,3 +148,16 @@ def test_operator_stop_latches():
         next(trial.run())
     assert trial.sim.paused and not trial.robot.busy
     assert trial.recovery.events[-1].issue == Issue.CANCEL
+
+
+def test_motion_probe_cannot_change_live_state():
+    trial = Assembly()
+    probe = trial.motion_probe()
+    np.testing.assert_equal(probe.sim.data.qpos, trial.sim.data.qpos)
+    probe.sim.data.qpos[0] += .1
+    probe.sim.model.actuator_forcerange[:] = 0
+    probe.links.held[0] = 4
+    probe.recovery.attempts["part0"] = 1
+    assert probe.sim.data.qpos[0] != trial.sim.data.qpos[0]
+    assert trial.sim.model.actuator_forcerange.any()
+    assert not trial.links.held and not trial.recovery.attempts

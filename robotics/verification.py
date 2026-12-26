@@ -5,6 +5,7 @@ from itertools import permutations
 import numpy as np
 
 from planning.sequence import dependencies
+from planning.structure import Brick, Target
 from planning.structure import frame, yaw_matrix
 from robotics.recovery import Fault, Issue
 from simulation.target import plate_frame
@@ -77,18 +78,20 @@ def compare(target, observed, edges, tolerance=Tolerance()):
     return Result(*map(float, errors), reason)
 
 
-def inspect(trial):
+def inspect(trial, count=None):
     d = trial.sim.data
     inverse = np.linalg.inv(plate_frame(d))
     poses = {}
-    for key in trial.parts:
+    keys = trial.parts if count is None else {trial.sim.model.body(name).id for name in trial.names[:count]}
+    target = trial.target if count is None else Target(tuple(Brick(*row) for row in trial.instructions[:count]))
+    for key in keys:
         part = d.body(key)
         poses[key] = inverse @ frame(part.xpos, part.xmat.reshape(3, 3))
     edges = []
     for edge, (a, b) in trial.links.pairs.items():
-        if d.eq_active[edge]:
+        if d.eq_active[edge] and (count is None or b in keys and (a in keys or a == trial.plate)):
             edges.append((None if a == trial.plate else a, b, trial.links.held.get(edge, 0)))
-    return compare(trial.target, poses, edges, trial.tolerance)
+    return compare(target, poses, edges, trial.tolerance)
 
 
 def confirm(trial):

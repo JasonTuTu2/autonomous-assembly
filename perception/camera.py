@@ -17,6 +17,8 @@ class Camera:
     focal: float
     center: np.ndarray
     axes: np.ndarray
+    projection_sigma_px: float = 0.
+    focal_sigma_px: float = 0.
 
     def project(self, points):
         """Map plate-frame metres to pixel centres (X right, Y down)."""
@@ -37,6 +39,8 @@ class Frame:
 def validate_pair(frames, *, now_s=None, max_age_s=.15, max_skew_s=.025):
     if not frames:
         raise ValueError("No camera frames received")
+    if now_s is not None and not np.isfinite(now_s):
+        raise ValueError("Invalid camera stream clock")
     stamps = [frame.captured_s for frame in frames]
     if all(stamp is None for stamp in stamps) and now_s is None:
         return  # Saved images need no live freshness check.

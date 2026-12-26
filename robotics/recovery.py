@@ -43,20 +43,24 @@ class Recovery:
         self.events = []
         self.attempts = {}
         self.terminal = False
+        self.log_events = True
 
     def record(self, trial, fault, action):
         event = Event(round(trial.sim.data.time, 4), min(trial.completed+1, len(trial.names)), trial.phase,
                       fault.issue, action, str(fault))
         self.events.append(event)
-        print(f"{event.seconds:.3f}s brick {event.brick} {event.phase} | "
-              f"{event.detail} | {action}", flush=True)
+        if self.log_events:
+            print(f"{event.seconds:.3f}s brick {event.brick} {event.phase} | "
+                  f"{event.detail} | {action}", flush=True)
 
-    def retry(self, trial, fault, action):
+    def retry(self, trial, fault, action, *, stage=None):
         key = trial.names[min(trial.completed, len(trial.names)-1)]
         if fault.issue not in (Issue.GRASP, Issue.DROP, Issue.ALIGN, Issue.CONNECTION,
                                Issue.COLLISION, Issue.DISTURBED):
             raise fault
-        if self.attempts.get(key, 0) >= 2 or sum(self.attempts.values()) >= 4:
+        if stage is not None:
+            key = (key, stage)
+        if self.attempts.get(key, 0) >= (1 if stage else 2) or sum(self.attempts.values()) >= 4:
             raise Fault(fault.issue, f"Retry limit reached. {fault}")
         self.attempts[key] = self.attempts.get(key, 0)+1
         self.record(trial, fault, action)

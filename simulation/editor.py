@@ -35,7 +35,7 @@ def make_model(*, cameras=()):
         <statistic extent=".2" center="0 0 .02"/>
         <worldbody>
           <light pos=".04 -.08 .25" dir="0 0 -1"/>
-          <geom type="box" pos="0 0 -.02" size=".3 .3 .0104" rgba=".13 .18 .24 1"/>
+          <geom name="floor" type="box" pos="0 0 -.02" size=".3 .3 .0104" rgba=".13 .18 .24 1"/>
         </worldbody></mujoco>""")
     world = root.find("worldbody")
     for camera in cameras:
@@ -266,7 +266,7 @@ def command(editor, key, path=SAVE):
             editor.move(x+dx, y+dy, turn)
 
 
-def run_editor(*, editor=None, vision_scan=None):
+def run_editor(*, editor=None, vision_scan=None, vision_tick=None):
     from queue import SimpleQueue
     from time import perf_counter, sleep
 
@@ -315,6 +315,8 @@ def run_editor(*, editor=None, vision_scan=None):
                     viewer.opt.geomgroup[0] = 1
                 for _ in range(12):
                     editor.tick()
+                if vision_tick is not None:
+                    vision_tick(editor)
                 last_time = editor.data.time
                 i = editor.selected
                 info = "Empty plate"
