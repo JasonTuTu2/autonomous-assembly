@@ -19,6 +19,10 @@ class Grip:
     def target_roll(self, degrees):
         return self.pickup_roll + (0. if degrees else -np.pi/2)
 
+    def occupied_jaw(self, angle):
+        """Check measured jaw position against the calibrated grasp envelope."""
+        return max(-.005, self.closed - .075) <= angle <= self.opening - .012
+
 
 GRIPS = {
     "width": Grip(.0035, .22, .035, .09, .002, .0015, 0.),

@@ -197,3 +197,11 @@ The current sidebar uses 400 × 300, or 120,000 pixels, about 39% of the
 307,200 pixels in a 640 × 480 perception frame. Scene setup, GPU readback
 and UI updates also contribute to render time.
 [Playback replay](journal.md#phase-4--playback-slows-when-every-camera-is-rendered)
+
+### Estimate a gap across the mating studs
+
+The outer stud centers along a 2×4 brick are three 8 mm pitches apart. A 1° tilt along that 24 mm span changes the height by approximately `24 × sin(1°) = 0.42 mm`. A center-height check can therefore miss a raised end. The verifier evaluates the observed surfaces at each mating stud and currently withholds acceptance for a gap above 0.45 mm. This is an RGB rehearsal tolerance, with physical accuracy still to be measured. [Gap calculation](../../robotics/visual_verification.py)
+
+### Convert encoder counts into joint angles
+
+The SO-101 adapter uses 4096 counts per turn. Multiply the difference from the measured zero by `2π / 4096` radians per count and by the calibrated direction. For a zero of 2048, a reading of 2080 and direction −1 gives `−32 × 2π / 4096 ≈ −0.0491 rad`, or −2.81°. These counts are an example. Measure the real zero and travel range for each joint. [Joint adapter](../../robotics/so101.py)

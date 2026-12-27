@@ -145,10 +145,11 @@ def fit_pair(view, held_color, support_color, held_seed, support_seed):
             fit_support(view.camera, support_mask, support_seed))
 
 
-def fit_faces(views, held_color, held_seed, *, support_color=None, support_seed=None):
-    """Fit one pose per brick against both face images, with XYZ in mm."""
-    if len(views) != 2 or views[0].camera.name == views[1].camera.name:
-        raise ValueError("Two distinct wrist views are required")
+def fit_faces(views, held_color, held_seed, *, support_color=None, support_seed=None, single_view=False):
+    """Fit one pose per brick against the wrist images, with XYZ in mm."""
+    required = 1 if single_view else 2
+    if len(views) != required or len({view.camera.name for view in views}) != required:
+        raise ValueError(f"Expected {required} distinct wrist view(s)")
     held_errors, support_errors = [], []
     for view in views:
         labels = color_labels(view.rgb)

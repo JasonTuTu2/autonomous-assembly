@@ -98,6 +98,11 @@ Use `--no-third-view` to scan with two cameras. Add
 scan. This controller starts automatically and shows where a build
 stops if it cannot verify the replica.
 
+If recovery needs operator input, **P** rechecks the paused build and
+**S** moves an eligible brick to stock in simulation. Add
+`--spare-stock` with `--camera-guided` to load a spare when a supply
+slot is free. [Recovery controls and limits](docs/phase4.md#resume-a-paused-camera-guided-build)
+
 Run the camera-driven single-brick assembly in native Windows:
 
     .\.venv\Scripts\python.exe -m simulation.vision_assembly --visual-pickup --visual-align --pose-fit auto --viewer
@@ -112,6 +117,44 @@ to watch a simulated drop, two fresh RGB recovery captures, and a re-pick.
 
 See [the live camera checks](docs/phase4.md#45--camera-driven-assembly) for
 the learned target export and multi-brick replay results.
+
+Replay seven simple layouts through the editor capture, three-view YOLO
+scan, planner and camera-guided build with the configured WSL scanner:
+
+    .\.venv\Scripts\python.exe -m benchmarks.simple_workflow
+
+Each replay saves the editor design, scan preview and build log under
+`builds/simple-workflow`, with a report of the results.
+
+To rehearse seating and verification using camera observations instead of
+force feedback, open the editor and press **V** after placing bricks:
+
+    .\.venv\Scripts\python.exe -m simulation.live_vision --vision-only-seating
+
+This mode shares the editor's overhead and two opposing oblique cameras
+with the build, plus the diagonal gripper-gap camera. The fixed views cover
+both the plate and the pickup tray. The viewer's camera menus offer these
+four views during the build.
+
+Pickup checks an upright brick and the visible clearance around its tray
+slot before and after approach. It requires an occupied jaw position and
+an RGB-confirmed lift before transfer. The rehearsal uses distinct brick
+colors and a calibrated tray. Set the jaw angle ranges from measurements
+when connecting a physical gripper.
+
+To try a single brick without the editor or scanner:
+
+    .\.venv\Scripts\python.exe -m simulation.vision_assembly --vision-only-seating
+
+The arm makes a slow, depth-limited press and can unload and retry once
+while still holding the brick. After release it requires two fresh RGB
+observations of the pose, gaps and settling before continuing. The 4 N
+simulated abort remains active independently. This mode runs in MuJoCo.
+A physical build still needs the arm and camera connections and a tested
+mechanical limit on the seating force.
+
+[Hardware bench setup and camera replay](docs/hardware.md) explains how to
+dry-run the SO-101 commands, check joint readback, and bring up the phone feeds.
 
 ## Build with the SO-101
 

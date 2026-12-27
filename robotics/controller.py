@@ -1,7 +1,10 @@
 """Actuator commands in radians. Call update before every physics step."""
+from copy import copy
+
 import numpy as np
 
 from robotics.motion import check_path
+from robotics.joint_io import JointIO, SimJointIO
 
 
 def trajectory(start, goal, dt, speed=1., acceleration=4.):
@@ -25,6 +28,7 @@ class Controller:
         self.dt = sim.model.opt.timestep
         joints = sim.model.actuator_trnid[:, 0]
         self.qpos_indices = sim.model.jnt_qposadr[joints]
+        self.joints: JointIO = SimJointIO(sim, self.qpos_indices)
         self.dof_indices = sim.model.jnt_dofadr[joints]
         self.limits = sim.model.jnt_range[joints]
         self.busy = False
@@ -32,7 +36,13 @@ class Controller:
 
     @property
     def positions(self):
-        return self.sim.data.qpos[self.qpos_indices]
+        return self.joints.positions
+
+    def for_sim(self, sim):
+        controller = copy(self)
+        controller.sim = sim
+        controller.joints = SimJointIO(sim, self.qpos_indices)
+        return controller
 
     @property
     def velocities(self):
@@ -43,7 +53,7 @@ class Controller:
         low, high = self.limits.T
         if goal.shape != (6,) or not np.all((low <= goal) & (goal <= high)):
             raise ValueError("Expected six finite joint angles inside travel limits")
-        path = trajectory(self.sim.data.ctrl.copy(), goal, self.dt, speed)
+        path = trajectory(self.joints.targets, goal, self.dt, speed)
         self.start(path)
 
     def start(self, path):
@@ -62,7 +72,7 @@ class Controller:
         self.move(np.zeros(6))
 
     def stop(self, reason=None):
-        self.sim.data.ctrl[:] = self.positions.clip(*self.limits.T)
+        self.joints.write_targets(self.positions.clip(*self.limits.T))
         self.busy = False
         self.error = reason
 
@@ -80,8 +90,9 @@ class Controller:
         count = 5 if self.gripping else 6
         target = next(self.path, None)
         if target is not None:
-            d.ctrl[:] = target
-        elif np.max(abs(self.positions[:count] - d.ctrl[:count])) < .003 and np.max(abs(self.velocities[:count])) < .02:
+            self.joints.write_targets(target)
+        elif (np.max(abs(self.positions[:count] - self.joints.targets[:count])) < .003
+              and np.max(abs(self.velocities[:count])) < .02):
             self.busy = False
         elif d.time >= self.deadline:
             self.stop("Tracking timeout")

@@ -14,7 +14,7 @@ from planning.structure import Brick
 from robotics.recovery import Fault, Issue
 from simulation.cameras import OVERHEAD_BACKUPS, sized_renderer
 from simulation.editor import command
-from simulation.replica_viewer import AUTO_OVERHEAD, FIXED_OVERHEAD, OverheadView, fitted_size
+from simulation.replica_viewer import AUTO_OVERHEAD, FIXED_OVERHEAD, OverheadView, ViewerClosed, fitted_size
 from simulation.target import plate_frame
 
 
@@ -135,6 +135,8 @@ class LiveWorkcell:
         self.result_button.pack(side="left", padx=(6, 0))
         self.pause_button = ttk.Button(self.toolbar, text="Pause build", command=self.toggle_pause)
         self.pause_button.pack(side="left", padx=(6, 0))
+        self.restock_button = ttk.Button(self.toolbar, text="Move brick to stock", command=self.restock_brick)
+        self.restock = None
         self.edit_button = ttk.Button(self.toolbar, text="Back to design", command=self.restore_editor)
         self.edit_button.pack(side="left", padx=(6, 0))
         self.stage = ttk.Label(self.toolbar, padding=(12, 0))
@@ -221,10 +223,16 @@ class LiveWorkcell:
         self.mode = mode
         self.stage.configure(text=mode)
         self.scan_button.configure(state="normal" if mode == "Design" else "disabled")
-        self.pause_button.configure(state="normal" if mode == "Assembly" else "disabled")
+        self.pause_button.configure(state="normal" if mode in ("Assembly", "Recovery paused") else "disabled",
+                                    text="Recheck and resume" if mode == "Recovery paused" else "Pause build")
+        if mode == "Recovery paused":
+            self.restock_button.pack(side="left", padx=(6, 0), before=self.edit_button)
+        else:
+            self.restock_button.pack_forget()
         self.edit_button.configure(state="normal" if mode == "Build finished" else "disabled")
         self.hint.configure(text=(
             "6 Add  ·  Arrows Move  ·  7 Rotate  ·  Enter Place  ·  V Scan" if mode == "Design"
+            else "P Recheck and resume  ·  S Move brick to stock  ·  X Cancel" if mode == "Recovery paused"
             else "P Pause / resume  ·  X Cancel  ·  F11 Fullscreen"))
 
     def describe_editor(self):
@@ -243,6 +251,7 @@ class LiveWorkcell:
             self.result_window.protocol("WM_DELETE_WINDOW", self.result_window.withdraw)
             self.result_window.bind("<Escape>", lambda _: self.result_window.withdraw())
             self.result_window.bind("<KeyPress-p>", self.key)
+            self.result_window.bind("<KeyPress-s>", self.key)
             self.result_window.bind("<KeyPress-x>", self.key)
             height, width = self.result_image.shape[:2]
             size = fitted_size(width, height, min(width, self.root.winfo_screenwidth()-100),
@@ -269,9 +278,17 @@ class LiveWorkcell:
             self.result_window.withdraw()
 
     def toggle_pause(self):
-        if self.mode == "Assembly":
+        if self.mode == "Recovery paused":
+            self.paused = False
+        elif self.mode == "Assembly":
             self.paused = not self.paused
             self.pause_button.configure(text="Resume build" if self.paused else "Pause build")
+
+    def restock_brick(self):
+        if self.mode == "Recovery paused" and self.restock is not None:
+            changed = self.restock()
+            self.status.configure(text="Brick at stock. Press P for fresh checks."
+                                  if changed else "Brick cannot be moved safely in this state.")
 
     def key(self, event):
         name = event.keysym
@@ -281,11 +298,13 @@ class LiveWorkcell:
             self.root.attributes("-fullscreen", False)
         elif name.lower() == "v":
             self.request_scan()
-        elif self.mode in ("Assembly", "Move to supply"):
+        elif self.mode in ("Assembly", "Move to supply", "Recovery paused"):
             if name.lower() == "p":
                 self.toggle_pause()
             elif name.lower() == "x":
                 self.cancelled = True
+            elif name.lower() == "s":
+                self.restock_brick()
         elif self.mode == "Design":
             key = {"Left": glfw.KEY_LEFT, "Right": glfw.KEY_RIGHT, "Up": glfw.KEY_UP,
                    "Down": glfw.KEY_DOWN, "Return": glfw.KEY_ENTER, "space": glfw.KEY_SPACE,
@@ -425,6 +444,26 @@ class EmbeddedReplica:
         if not running and self.window.cancelled:
             self.trial.recovery.halt(self.trial, Fault(Issue.CANCEL, "Cancelled"))
         return running
+
+    def recovery_pause(self, fault):
+        window = self.window
+        window.paused = True
+        window.restock = self.trial.operator_restock
+        window.set_mode("Recovery paused")
+        window.status.configure(text=str(fault))
+        try:
+            while window.paused:
+                if not self.is_running():
+                    raise ViewerClosed()
+                window.draw(qpos=self.trial.sim.data.qpos)
+                sleep(.02)
+            if not self.is_running():
+                raise ViewerClosed()
+            return True
+        finally:
+            window.restock = None
+            if not window.closed:
+                window.set_mode("Assembly")
 
     def show(self, notice=""):
         window = self.window

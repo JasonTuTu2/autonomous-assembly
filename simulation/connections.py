@@ -65,7 +65,7 @@ class Connections:
                     group.update(pair)
         return b in group
 
-    def update(self, data):
+    def update(self, data, *, rocking=None):
         """Call immediately after each mj_step, before recomputing contacts."""
         m, cfg = self.model, self.settings
         force = np.empty(6)
@@ -102,6 +102,10 @@ class Connections:
                 count = self.held[edge]
                 pull = load[:3] @ ra[:, 2] * (1 if above else -1)
                 moment = np.linalg.norm(load[3:]) * m.eq_data[edge, 10] / 2
+                if rocking is not None and edge in rocking[0]:
+                    # A top-side press can rock a partly seated connection. The
+                    # fingertip moment can be carried by contacts around the weld.
+                    moment = max(moment, rocking[1])
                 overloaded = pull > count*cfg.pull_per_stud or moment > count*cfg.moment_per_stud
                 self.timer[edge] = self.timer[edge]+m.opt.timestep if overloaded else 0.
                 if self.timer[edge] >= cfg.overload_time:

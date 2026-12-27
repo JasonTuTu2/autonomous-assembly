@@ -30,8 +30,8 @@ STRESS = {
 }
 
 
-def build_scene(name):
-    editor, reference = settled_scene(SCENES[name])
+def build_scene(name, *, shared_workcell=False):
+    editor, reference = settled_scene(SCENES[name], shared_workcell=shared_workcell)
     # Change only the appearance. Keep the original bodies and contacts.
     background = editor.model.geom_group == 0
     editor.model.geom_rgba[background, :3] = .24

@@ -10,6 +10,7 @@ from scipy.spatial.transform import Rotation
 from scipy.spatial import ConvexHull
 
 from perception.camera import Camera, HEIGHT, VERTICAL_FOV, WIDTH
+from planning.structure import frame
 
 
 def intrinsics(camera):
@@ -200,6 +201,37 @@ def calibrate_images(paths, pattern, square_m):
     }
 
 
+def mount_from_checkerboard(path, calibration, pattern, square_m, mount_from_board, *, reverse=False):
+    """Locate the camera relative to the plate or tool holding a measured target."""
+    if min(pattern) < 3 or not np.isfinite(square_m) or square_m <= 0:
+        raise ValueError("Expected a positive square size and at least 3 by 3 inner corners")
+    image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if image is None or image.shape != (calibration["height"], calibration["width"]):
+        raise ValueError("Mount image must match the intrinsics resolution")
+    found, pixels = cv2.findChessboardCornersSB(image, pattern)
+    if not found:
+        raise ValueError("Checkerboard is missing from the mount image")
+    pixels = pixels.reshape(-1, 2).astype(float)
+    if reverse:
+        pixels = pixels[::-1].copy()
+    points = np.zeros((len(pixels), 3))
+    points[:, :2] = np.array([(x, y) for y in range(pattern[1]) for x in range(pattern[0])])*square_m
+    matrix = np.asarray(calibration["matrix"], dtype=float)
+    distortion = np.asarray(calibration["distortion"], dtype=float)
+    rotation, position = pose_from_points(points, pixels, matrix, distortion)
+    if np.min((points @ rotation.T + position)[:, 2]) <= 0:
+        raise ValueError("Checkerboard pose is behind the camera")
+    projected, _ = cv2.projectPoints(points, cv2.Rodrigues(rotation)[0], position, matrix, distortion)
+    rms = float(np.sqrt(np.mean(np.sum((projected[:, 0]-pixels)**2, axis=1))))
+    if rms > 1.:
+        raise ValueError(f"Checkerboard reprojection error is {rms:.2f} px RMS")
+    mount = np.asarray(mount_from_board, dtype=float)
+    if mount.shape != (4, 4) or not np.allclose(mount[3], [0, 0, 0, 1]):
+        raise ValueError("Expected a 4x4 plate-from-board or tool-from-board transform")
+    mount = frame(mount[:3, 3], mount[:3, :3])
+    return mount @ frame(-rotation.T @ position, rotation.T), rms
+
+
 def rectifier(calibration, name, center, axes):
     """Create an RGB rectifier and the matching pinhole camera for a measured mount."""
     width, height = calibration["width"], calibration["height"]
@@ -285,7 +317,28 @@ def main():
     parser.add_argument("--pattern", type=int, nargs=2, default=(8, 6), metavar=("COLS", "ROWS"))
     parser.add_argument("--square-mm", type=float, help="Measured checkerboard square width")
     parser.add_argument("--output", type=Path, help="Write measured intrinsics and lens distortion")
+    parser.add_argument("--mount-image", type=Path, help="Calibrate a mounted camera from an image of a known board")
+    parser.add_argument("--intrinsics", type=Path, help="Lens calibration JSON for the mounted camera")
+    parser.add_argument("--mount-from-board", type=Path, help="Measured plate-from-board or tool-from-board matrix")
+    parser.add_argument("--reverse-corners", action="store_true", help="Use the opposite marked checkerboard origin")
     args = parser.parse_args()
+    if args.mount_image:
+        if args.images or any(value is None for value in (args.intrinsics, args.mount_from_board,
+                                                          args.square_mm, args.output)):
+            parser.error("--mount-image requires --intrinsics, --mount-from-board, --square-mm and --output")
+        try:
+            calibration = json.loads(args.intrinsics.read_text(encoding="utf8"))
+            mount = json.loads(args.mount_from_board.read_text(encoding="utf8"))
+            pose, rms = mount_from_checkerboard(args.mount_image, calibration, tuple(args.pattern),
+                                               args.square_mm/1000, mount, reverse=args.reverse_corners)
+            with args.output.open("x", encoding="utf8") as output:
+                json.dump(pose.tolist(), output, indent=2)
+        except (KeyError, ValueError, OSError, cv2.error) as exc:
+            parser.error(str(exc))
+        print(f"Camera mount calibrated at {rms:.3f} px RMS")
+        return
+    if args.intrinsics or args.mount_from_board or args.reverse_corners:
+        parser.error("Mount calibration options require --mount-image")
     if args.images is None:
         if args.output or args.square_mm is not None:
             parser.error("--square-mm and --output require --images")

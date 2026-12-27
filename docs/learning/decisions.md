@@ -162,3 +162,16 @@ support or loses the grip is rejected before the live workcell moves.
 This can leave the operator with a connected replica that
 missed its final pose tolerance, and preserves the assembly for inspection.
 [Recovery rules and replay](../phase4.md#recover-from-a-failed-camera-guided-placement)
+
+### Preserve progress when automatic recovery runs out
+
+Keep the paused workcell and record the verified prefix, unfinished
+placements, and failed check. A newer RGB observation can justify
+resuming a visually uncertain placement. A timeout or exhausted retry
+budget needs a changed stock pose, a screened new route, or progress
+from staging or verifying a brick before motion continues.
+[Recovery controls](../phase4.md#resume-a-paused-camera-guided-build)
+
+### Use the same four views for the hardware rehearsal
+
+Share the three fixed editor views with the build so they also cover the tray. Use one diagonal wrist camera for the mating gap. Cross-check its lateral estimate with fixed-camera evidence when the estimates agree. This trades redundant views for a rig that fits the intended hardware. Pickup now combines RGB stock and lift checks with measured jaw position. Seating uses bounded travel, and two fresh post-release observations gate the next placement. The force-guided simulator path remains available for comparison, and MuJoCo still enforces its independent 4 N ceiling. [Current rehearsal](../phase4.md#four-camera-vision-only-rehearsal)

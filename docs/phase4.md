@@ -922,3 +922,75 @@ both sides of the top brick and the length-grip attempt moved a bottom
 support in the copy. The live scene retained all five connections and
 the report independently verified the first four bricks. No removal
 motion passed screening for this layout.
+
+### Resume a paused camera-guided build
+
+In `simulation.live_vision --camera-guided`, recovery first tries to
+keep the current assembly moving. When a detached-stock observation
+fails, it clears the view, recaptures, and requires agreeing observations
+before a re-pick. A connected brick with a missing RGB check stays in
+place while the arm moves out of the way. If a route is rejected, the
+planner can screen a different order for unfinished placements while
+keeping the verified prefix. A guarded ordinary press backs off when
+load rises before the studs engage. The simulated 4 N stop still
+terminates the attempt.
+
+The controller can screen staging an exposed loose or shifted brick.
+It only chooses a connected brick for removal when it can preserve
+the other placements and find fresh RGB evidence for the grasp.
+Add `--spare-stock` to load a spare in a free stock slot. An unusable
+brick must be clear of the build area before the controller can replace
+it with that spare.
+
+When automatic recovery runs out of options, the workcell enters
+**Recovery paused**. Use **Move brick to stock** or **S** to simulate
+an operator moving an eligible brick, then **Recheck and resume** or
+**P** for fresh checks. If the checks still fail, the build stays
+paused. **X** cancels. The scan folder's `recovery-checkpoint.json`
+records the failure, last verified prefix and remaining placements.
+Resume uses the current workcell while it is open. After timeout or
+retry exhaustion, another attempt needs a changed stock pose, a newly
+screened grip or order, or progress from staging or verifying a brick.
+These are simulation recovery behaviors.
+
+In the saved five-brick replay, the final pose check initially measured
+0.446 mm and 1.144°. The simulated operator moved only the top brick
+to stock. The controller verified the four-brick prefix again, then
+re-picked, used the screened higher alignment view, and seated the top
+brick. All five passed RGB verification at a 2.24 N peak load. The
+independent pose check measured 0.280 mm and 1.485°. Every screened
+removal moved the upper support in rehearsal, so the workcell paused
+with all five bricks connected. This replay still exceeds the 1° limit.
+
+### Press the high side before removing a brick
+
+For an exposed tilted brick, recovery compares two fresh multi-view RGB
+pose fits. It uses the estimated top plane to pick a high stud for the
+fixed fingertip. The moving jaw stays open. A private MuJoCo trial
+checks clearance, force, support motion and the settled result before
+the live arm commits. The controller can try a second small press if
+the first improves the pose and fresh RGB still shows a high side.
+
+During this correction, the breakable stud model also uses the
+horizontal rocking moment measured from fingertip contact. The
+existing overlap and pressure checks still govern re-engagement. An
+in-place press backs off at 3.2 N on the plate or 1 N on another brick.
+The hard simulated stop remains 4 N.
+Final verification still checks pose and connections independently.
+
+In a controlled simulation fixture with a tilted engaged brick, the
+RGB-guided press reduced the settled tilt from about 1.28° to 0.69°
+at a peak of 1.17 N. The recovery tests also inject conflicting RGB
+directions and an over-limit fingertip reading.
+
+On the saved five-brick target, the cameras measured a 0.43 mm rise
+across the top stud pattern. Every screened press moved the fourth
+brick, with the support check triggering at fingertip loads from 0.06
+to 0.37 N. The live controller withheld the press. The settled
+top-brick angle was 1.144°, outside the 1° tolerance.
+
+## Four-camera vision-only rehearsal
+
+`--vision-only-seating` shares the overhead and opposing oblique views between scan and build, with a diagonal gripper-gap camera for close alignment. Tray clearance, measured jaw position and RGB lift replace direct stock pose and fingertip contact checks for pickup. After release, two fresh captures check pose, gaps and movement. The simulator keeps its 4 N abort independently of these decisions.
+
+With the diagonal wrist view and a fixed-camera lateral cross-check, the crossed stack verified at 0.353 mm and 0.892° in simulation. The focused regressions enforce the four-camera limit and cover a blocked tray, an empty jaw, an unconfirmed lift and a short press retry. The [learning walkthrough](learning/walkthrough.md#phase-4--follow-rgb-into-a-robot-move) traces the stages; the [bench guide](hardware.md) covers camera replay and hardware checks.

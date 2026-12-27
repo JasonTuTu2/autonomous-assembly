@@ -191,3 +191,78 @@ The camera stream regression checks that a checkpoint renders only the
 requested views, reuses a capture from the same instant and still
 refreshes tracking at its next sampling interval.
 [Camera stream tests](../../tests/test_vision_assembly.py)
+
+## Phase 4 · A second camera failure during recovery
+
+The arm could return a brick to stock and still halt on the first
+failed camera capture there. A fault injection now drops that capture
+after staging. The arm clears the view, obtains two fresh agreeing
+observations and completes the re-pick in simulation. A separate
+injection drops verification after stud engagement. The arm rechecks
+the connected brick in place.
+
+An injected timeout on the second placement also exercises the manual
+recovery path. Moving that brick to stock preserves the first
+connection, and the next attempt verifies the completed replica.
+[Fault-injection tests](../../tests/test_adaptive_recovery.py)
+[Recovery controls](../phase4.md#resume-a-paused-camera-guided-build)
+
+## Phase 4 · A flat T caught a stud before seating
+
+In the flat T at `(0, 0, 0, 0)` and `(3, 0, 0, 90)`, the
+end-gripped brick contacted a plate stud during final alignment. The
+held brick started that descent about 12.6 mm above its seating height.
+For this kind of long end-grip descent, the controller now
+takes the final RGB observation higher and hands the remaining descent
+to the guarded press. Other end-grip approaches retain their close
+alignment when their measured height permits it.
+
+The exact replay verified at 0.185 mm and 0.296° with a 2.24 N peak.
+[Regression case](../../tests/test_adaptive_recovery.py)
+
+## Phase 4 · A corner brick lost its close alignment check
+
+The first brick at `(-3, -2, 0, 90)` seated on its own but failed
+when the plan included an upper brick. The multi-brick checkpoint was
+almost level with the initial hover, so the controller skipped the last
+RGB check and missed drift before seating. A base brick with an exposed
+plate edge and no touching neighbor now uses the 2.4 mm checkpoint that
+already worked for the single-brick build.
+
+The two-brick corner regression kept the planned width grip and verified
+at 0.225 mm and 0.608° with a 3.15 N peak in simulation.
+
+In a separate flat pair at `(2, 1)` and `(2, 3)`, the end-gripped
+brick needed room to correct sideways beside its neighbor. The arm
+now corrects from the 3.5 mm wrist checkpoint for this approach and
+finishes the descent under the force guard. The pair verified at
+0.216 mm and 0.604° with a 2.62 N peak in simulation.
+[Regression case](../../tests/test_adaptive_recovery.py)
+
+## Phase 4 · Simple scan-to-build replay
+
+The bridge stopped at the second support after earlier alignment
+corrections exhausted its seating retry. Camera-guided builds now track
+hover corrections separately and bound the total per brick. The bridge
+replay recovered both supports and verified with a 3.22 N peak.
+
+The mirrored edge pair needed more room to correct above a long seam.
+The wrist rose 0.1 mm while the jaw opened from its measured angle,
+unloading the fingers. The arm could then recover a loose placement
+without removing the adjacent brick.
+[Workflow replay](../../benchmarks/simple_workflow.py)
+
+## Phase 4 · Rehearse seating with RGB feedback
+
+`--vision-only-seating` rehearses a bounded press and one camera-guided
+retry. Two settled RGB captures check pose, movement and the mating gap
+at shared studs. The simulation retains its independent 4 N abort.
+
+The single brick, flat T and crossed stack verified in simulation. An
+intentionally shortened press exercised the unload and retry. A corner
+stack paused when the top brick exceeded the visual pose tolerance.
+[Focused checks](../../tests/test_visual_seating.py)
+
+## Phase 4 · Restoring alignment with a diagonal wrist view
+
+The first crossed-stack replay with the diagonal gripper-gap camera hit the 4 N stop. A fixed-camera cross-check of the base placement's lateral correction let the same stack verify at 0.353 mm and 0.892° in simulation. The focused checks covered all four camera names, a blocked tray slot, an empty jaw, an unconfirmed lift and a short press retry. [Four-camera rehearsal](../phase4.md#four-camera-vision-only-rehearsal)

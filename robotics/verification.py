@@ -89,7 +89,11 @@ def inspect(trial, count=None):
         poses[key] = inverse @ frame(part.xpos, part.xmat.reshape(3, 3))
     edges = []
     for edge, (a, b) in trial.links.pairs.items():
-        if d.eq_active[edge] and (count is None or b in keys and (a in keys or a == trial.plate)):
+        if not d.eq_active[edge]:
+            continue
+        included = b in keys and (a in keys or a == trial.plate)
+        touches_replica = a == trial.plate or a in keys or b in keys
+        if included or count is None and touches_replica:
             edges.append((None if a == trial.plate else a, b, trial.links.held.get(edge, 0)))
     return compare(target, poses, edges, trial.tolerance)
 

@@ -222,3 +222,9 @@ brick is connected. Screen a new grip and pull in a copy of the workcell.
 If the grip fails or a support shifts in rehearsal, stop with the
 assembled prefix intact.
 [Repair replay](../phase4.md#recover-from-a-failed-camera-guided-placement)
+
+**Which decision comes from YOLO, and which comes from path planning?** YOLO proposes per-image brick masks. Geometry turns them into a target, the assembly planner chooses support order and grips, and routing screens the motion between wrist poses. Inverse kinematics and joint control execute the route. [Full walkthrough](walkthrough.md#phase-4--follow-rgb-into-a-robot-move)
+
+**What does a four-camera verification pass establish?** Fresh RGB evidence supports the observed pose, mating gap and stability after release. Stud retention still needs physical measurement. MuJoCo provides an independent force ceiling during rehearsal. [Gap calculation](math.md#estimate-a-gap-across-the-mating-studs)
+
+**What can the bench tools prove before an arm is present?** A fake bus tests command and encoder mapping. Saved RGB checkpoints exercise the simulated pickup, alignment and verification again. Hardware tests are still needed for physical readback, camera latency and motion under load. [Bench setup](../hardware.md)

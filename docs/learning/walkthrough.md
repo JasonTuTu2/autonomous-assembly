@@ -274,28 +274,24 @@ Which layout became possible when the gripper could change orientation?
 Run the editor from PowerShell:
 
 ```powershell
-.\.venv\Scripts\python.exe -m simulation.live_vision --camera-guided
+.\.venv\Scripts\python.exe -m simulation.live_vision --vision-only-seating
 ```
 
-1. Press **6**, **Enter**, then **V** for a single-brick test. In
-   `live_vision.scan_frames`, **V** freezes three calibrated RGB views.
-   The WSL scanner proposes masks with YOLO. Geometry associates views
-   and fits the visible brick union before saving an unordered grid
-   target. [Editor entry point](../../simulation/live_vision.py)
-2. The structural planner chooses an order and grip. In the same window,
-   `SupplyHandoff` moves the display copies from the scanned design to
-   their supply poses before the controller starts. The three sidebar
-   views are rendered separately from the controller's RGB inputs.
-   [Workcell view](../../simulation/live_workcell.py)
-3. In the camera-guided build, supply views confirm the pickup and lift.
-   Fixed views estimate held-brick slip, and the wrist pair checks
-   alignment near the studs. After withdrawal, RGB checks the placed
-   prefix. MuJoCo supplies contact forces, stud engagement and the final
-   stability and pose check. [RGB assembly loop](../../simulation/vision_assembly.py)
+Press **6**, **Enter**, then **V** for a one-brick build. The current editor uses up to five known 2×4 bricks on an 8×8 stud plate.
 
-Run without `--camera-guided` for the default simulator-assisted
-rehearsal and playback. In both modes, planning and assembly messages
-appear in the terminal and in the scan folder's `build.log`. The scan
-preview opens automatically. Use **Scan result** to reopen it and
-**Back to design** after an attempt to edit again.
-[Commands and replay results](../phase4.md#expanded-scan-pose-and-recovery-checks)
+1. **Capture the design.** **V** freezes the overhead and two opposing oblique RGB views with their calibration. The scan preview shows three inputs and three mask overlays. The scan folder stores `capture.npz`, `preview.png`, `scan.log` and, when the layout is accepted, `target.json`. [Editor handoff](../../simulation/live_vision.py)
+2. **Find bricks and recover the grid.** YOLO instance segmentation runs on the AMD GPU through ROCm in Ubuntu WSL. It proposes masks in individual images. Calibrated geometry associates the views and uses known brick dimensions to estimate grid position, layer and yaw. The scanner can try other model checkpoints or recover from colored silhouettes. If the mask-based and silhouette layouts disagree, it withholds the target. `target.json` is an unordered list of `(x, y, layer, yaw)` rows. [Scan pipeline](../../perception/scan_preview.py)
+3. **Choose order and grips.** Shared studs define support dependencies. The planner searches orders, checks partial-build stability in a separate simulation and screens arm access. It chooses width or length grips and prefers placing a brick before opposing neighbors enclose it in camera-guided builds. The supply animation moves display copies into pickup positions. [Planner](../../simulation/planning.py) · [Access check](../../robotics/access.py) · [Workcell](../../simulation/live_workcell.py)
+4. **Plan and execute the motion.** Routing screens approach, lift, transfer, descent and retreat paths and can try a detour. Inverse kinematics converts wrist position and orientation into joint angles. The controller sends smooth joint targets and monitors tracking. MuJoCo supplies simulated joint feedback and collision physics. [Routing](../../robotics/routing.py) · [Kinematics](../../robotics/kinematics.py) · [Controller](../../robotics/controller.py)
+5. **Check pickup and refine alignment.** In four-camera mode, the editor's three fixed views also cover the tray. They check stock pose and visible jaw clearance before descent. Measured jaw position and RGB-confirmed lift gate transfer. Fixed views estimate slip, and the diagonal `gripper-gap-camera` refines alignment near the studs. These checks use color and known geometry. [Pickup and wrist fitting](../../simulation/vision_assembly.py)
+6. **Seat, release and verify.** Vision-only seating uses a bounded press and one RGB-guided retry while the brick is still held. Two fresh observations after release check pose, tilt, mating gaps and movement. If evidence is insufficient, the arm pauses before using that brick as a support. It returns home after final verification. MuJoCo independently enforces the 4 N simulated stop. [Assembly loop](../../robotics/assembly.py) · [Visual verification](../../robotics/visual_verification.py)
+
+| Launch mode | What happens after the scan |
+| --- | --- |
+| Default | Simulator-assisted rehearsal and playback. |
+| `--camera-guided` | RGB pickup and alignment, with MuJoCo contact and stud engagement for seating and recovery. RGB checks the placed prefix and simulator checks confirm the final result. |
+| `--vision-only-seating` | Exactly four cameras. RGB and measured jaw position guide pickup and alignment. RGB gates seating retries and placement verification. |
+
+The terminal and `build.log` report planning and assembly. Use **Scan result** to reopen the preview and **Back to design** to edit after a build. In the regular `--camera-guided` recovery pause, **P** rechecks the replica and **S** can move eligible stock in simulation. [Recovery controls](../phase4.md#resume-a-paused-camera-guided-build)
+
+The editor and arm still run in MuJoCo. Phone capture, camera calibration, and read-only SO-101 diagnostics have separate bench commands. A recorded four-camera run can replay the same observations through the simulation. [Hardware bench setup](../hardware.md)

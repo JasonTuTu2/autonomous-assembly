@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 import mujoco
 import numpy as np
 
+from perception.camera import WRIST_CAMERA_ROLE
 from robotics.assembly import DEST, PICK, scene
 from robotics.grasp import GRIPS
 from robotics.kinematics import Kinematics
@@ -18,7 +19,7 @@ GAP = .004
 LENS = [-.069, .038, -.097]
 HIGHER_LENS = [-.069, .038, -.078]
 GAP_TARGET = [.004, 0., -PICK-GAP/2]
-GAP_CAMERA = "gripper-gap-camera"
+GAP_CAMERA = WRIST_CAMERA_ROLE
 SIDE_LENSES = {
     "gripper-face-side": (-.077, 0., -.091),
     "gripper-face-end": (.004, .081, -.091),

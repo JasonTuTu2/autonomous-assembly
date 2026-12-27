@@ -10,12 +10,11 @@ from tempfile import mkdtemp
 from threading import Thread
 from time import monotonic, sleep
 
-import numpy as np
-
+from perception.camera_recording import save_capture
 from planning.sequence import Plan
 from planning.structure import Target
 from robotics.recovery import Fault
-from simulation.cameras import CAMERAS, THIRD_VIEW, SimulationCameraStream, camera_editor
+from simulation.cameras import WORKCELL_CAPTURE_RESOLUTION, CAMERAS, THIRD_VIEW, SimulationCameraStream, camera_editor
 from simulation.live_workcell import EmbeddedReplica, LiveWorkcell
 from simulation.planning import structural_plan
 from simulation.rehearsal import RehearsalRejected, rehearsal
@@ -118,10 +117,14 @@ def show_build(window, result, args):
                     trial = run(result.target, plan=result.plan, visual_pickup=True, visual_align=True,
                                 pose_fit="contour", viewer_factory=view, rework_top=args.rework_top,
                                 guard_seating=args.guard_seating,
+                                spare_stock=args.spare_stock,
+                                vision_only_seating=args.vision_only_seating,
+                                checkpoint_path=result.directory / "recovery-checkpoint.json",
                                 images=result.directory / "replica" if args.rework_top else None)
                 else:
                     trial = build_replica(result.target, result.rows, None, False, False, False, False,
-                                          viewer_factory=view, verify_rgb=False)
+                                          viewer_factory=view, verify_rgb=False,
+                                          checkpoint_path=result.directory / "recovery-checkpoint.json")
                 notice = f"Build verified · {trial.error_mm:.3f} mm · {trial.angle_deg:.3f}°"
             except ViewerClosed:
                 notice = "Build cancelled"
@@ -149,15 +152,7 @@ def scan_frames(editor, stream):
 
 
 def save_scan(directory, frames):
-    np.savez_compressed(
-        directory / "capture.npz",
-        rgb=np.stack([f.rgb for f in frames]),
-        camera_names=[f.camera.name for f in frames],
-        focal_px=[f.camera.focal for f in frames],
-        camera_center_m=np.stack([f.camera.center for f in frames]),
-        camera_axes_in_plate=np.stack([f.camera.axes for f in frames]),
-        captured_s=np.array([f.captured_s for f in frames]),
-    )
+    save_capture(directory / "capture.npz", frames)
 
 
 def main():
@@ -171,20 +166,31 @@ def main():
     parser.add_argument("--rework-top", action="store_true",
                         help="Screen repair of an isolated final top-brick error in a camera-guided build")
     parser.add_argument("--guard-seating", action="store_true",
-                        help="Enable load-guided seating for ordinary camera-guided placements")
+                        help="Start ordinary camera-guided placements with the slower guided press")
+    parser.add_argument("--vision-only-seating", action="store_true",
+                        help="Rehearse bounded seating and RGB verification without simulated force-based decisions")
+    parser.add_argument("--spare-stock", action="store_true",
+                        help="Load a spare brick when the camera-guided build has an empty stock slot")
     args = parser.parse_args()
+    if args.vision_only_seating:
+        if args.rework_top or args.guard_seating or args.spare_stock:
+            parser.error("--vision-only-seating uses its own recovery and press routine")
+        if not args.third_view:
+            parser.error("--vision-only-seating shares all three editor cameras")
+        args.camera_guided = True
     if args.preview_only and args.camera_guided:
         parser.error("--camera-guided requires starting a build")
-    if (args.rework_top or args.guard_seating) and not args.camera_guided:
-        parser.error("--rework-top and --guard-seating require --camera-guided")
+    if (args.rework_top or args.guard_seating or args.spare_stock) and not args.camera_guided:
+        parser.error("--rework-top, --guard-seating and --spare-stock require --camera-guided")
     output = ROOT / "builds" / "live-vision"
     output.mkdir(parents=True, exist_ok=True)
-    editor = camera_editor(third=args.third_view)
+    editor = camera_editor(third=args.third_view, shared_workcell=args.vision_only_seating)
     names = (*CAMERAS, THIRD_VIEW) if args.third_view else tuple(CAMERAS)
     window = LiveWorkcell(editor, names)
     results = SimpleQueue()
     try:
-        with SimulationCameraStream(editor, names=names) as stream:
+        stream_options = {"resolution": WORKCELL_CAPTURE_RESOLUTION} if args.vision_only_seating else {}
+        with SimulationCameraStream(editor, names=names, **stream_options) as stream:
             while window.pump():
                 if window.mode == "Design":
                     for _ in range(12):

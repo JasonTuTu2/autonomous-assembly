@@ -4,6 +4,8 @@ from dataclasses import dataclass
 import numpy as np
 
 WIDTH, HEIGHT = 640, 480
+FIXED_CAMERA_ROLES = ("overhead", "oblique", "opposite")
+WRIST_CAMERA_ROLE = "gripper-gap-camera"
 DIAGONAL_FOV = 75
 VERTICAL_FOV = np.rad2deg(2 * np.arctan(
     HEIGHT / np.hypot(WIDTH, HEIGHT) * np.tan(np.deg2rad(DIAGONAL_FOV / 2))))

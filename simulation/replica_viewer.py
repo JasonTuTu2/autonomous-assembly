@@ -15,6 +15,10 @@ FIXED_OVERHEAD = "overhead (fixed)"
 REQUIRED_COVERAGE = .75
 
 
+class ViewerClosed(Exception):
+    """The operator closed the viewer while a simulated build was running."""
+
+
 class OverheadView:
     """Choose the live camera with the clearest view of the plate around the arm."""
     def __init__(self, model, names):
@@ -66,7 +70,7 @@ def fitted_size(width, height, available_width, available_height):
     return max(1, int(width*scale)), max(1, int(height*scale))
 
 
-def display(path, poses, label, names, primary, feeds, ready, stop):
+def display(path, poses, label, names, primary, feeds, ready, stop, resume, restock):
     import tkinter as tk
     from tkinter import ttk
 
@@ -153,6 +157,8 @@ def display(path, poses, label, names, primary, feeds, ready, stop):
     workcell.bind("<Button-5>", lambda _event: zoom(-1))
     root.bind("<F11>", lambda _event: root.attributes("-fullscreen", not root.attributes("-fullscreen")))
     root.bind("<Escape>", lambda _event: root.attributes("-fullscreen", False))
+    root.bind("<KeyPress-p>", lambda _event: resume.set())
+    root.bind("<KeyPress-s>", lambda _event: restock.set())
 
     def set_image(widget, rgb):
         original_height, original_width = rgb.shape[:2]
@@ -219,6 +225,7 @@ class ReplicaViewer:
         self.label = context.Array("c", 512)
         self.feeds = context.Array("B", len(names)*FEED_HEIGHT*FEED_WIDTH*3)
         self.ready, self.stop = context.Event(), context.Event()
+        self.resume, self.restock = context.Event(), context.Event()
         self.context = context
 
     def __enter__(self):
@@ -227,7 +234,7 @@ class ReplicaViewer:
         mujoco.mj_saveModel(self.trial.sim.model, snapshot)
         self.process = self.context.Process(
             target=display, args=(snapshot, self.poses, self.label, self.names, self.primary,
-                                  self.feeds, self.ready, self.stop), daemon=True)
+                                  self.feeds, self.ready, self.stop, self.resume, self.restock), daemon=True)
         self.process.start()
         if not self.ready.wait(15):
             self.__exit__()
@@ -262,3 +269,18 @@ class ReplicaViewer:
         status = (f"{trial.completed}/{len(trial.names)} bricks | {trial.phase}"
                   f" | {trial.peak_press:.2f} N peak\n{notice}")
         self.label.value = status.encode("utf-8")[:511]
+
+    def recovery_pause(self, fault):
+        self.resume.clear()
+        self.restock.clear()
+        notice = f"P Recheck and resume · S Move brick to stock\n{fault}"
+        while self.is_running():
+            if self.restock.is_set():
+                self.restock.clear()
+                changed = self.trial.operator_restock()
+                notice = ("Brick at stock. Press P for fresh checks." if changed
+                          else "Brick cannot be moved safely. Press P to recheck.")
+            self.show(notice)
+            if self.resume.wait(.05):
+                return True
+        raise ViewerClosed()

@@ -4,7 +4,7 @@ from time import perf_counter
 import mujoco
 import numpy as np
 
-from perception.camera import Camera, Frame, HEIGHT, VERTICAL_FOV, WIDTH
+from perception.camera import Camera, Frame, FIXED_CAMERA_ROLES, HEIGHT, VERTICAL_FOV, WIDTH
 from perception.stream import FrameStream
 from simulation.brick import numbers
 from simulation.editor import Editor, make_model
@@ -14,7 +14,16 @@ CAMERAS = {
     "overhead": ((0, 0, .145), (0, 0, 0)),
     "oblique": ((.105, -.125, .105), (0, 0, .012)),
 }
-THIRD_VIEW = "opposite"
+WORKCELL_VIEWS = FIXED_CAMERA_ROLES
+THIRD_VIEW = WORKCELL_VIEWS[-1]
+WORKCELL_CAPTURE_RESOLUTION = (960, 720)
+WORKCELL_AIM = (0., .076, .012)
+# The same mounts cover the plate and supply tray in both editor and replica.
+WORKCELL_CAMERAS = {
+    "overhead": ((0., .076, .280), (0., .076, 0.)),
+    "oblique": ((.145, -.046, .153), WORKCELL_AIM),
+    "opposite": ((-.154, .182, .147), WORKCELL_AIM),
+}
 OVERHEAD_BACKUPS = {
     "overhead-high-front": (.115, -.082, .245),
     "overhead-high-rear": (-.125, .095, .235),
@@ -31,12 +40,16 @@ def camera_spec(name, position, look_at):
                 fovy=str(VERTICAL_FOV))
 
 
-def camera_editor(*, third=False):
-    return Editor(make_model(cameras=camera_specs(third=third)))
+def camera_editor(*, third=False, shared_workcell=False):
+    return Editor(make_model(cameras=camera_specs(third=third, shared_workcell=shared_workcell)))
 
 
-def camera_specs(origin=(0., 0., 0.), *, third=False):
+def camera_specs(origin=(0., 0., 0.), *, third=False, shared_workcell=False):
     origin = np.asarray(origin)
+    if shared_workcell:
+        return [dict(camera_spec(name, origin + position, origin + look_at),
+                     fovy="54" if name == "overhead" else "58")
+                for name, (position, look_at) in WORKCELL_CAMERAS.items()]
     views = {**CAMERAS, THIRD_VIEW: ((-.105, .125, .105), (0, 0, .012))} if third else CAMERAS
     return [camera_spec(name, origin + position, origin + look_at)
             for name, (position, look_at) in views.items()]
@@ -48,8 +61,8 @@ def overhead_backup_specs(origin):
             for name, offset in OVERHEAD_BACKUPS.items()]
 
 
-def settled_scene(placements, *, third=False):
-    editor = camera_editor(third=third)
+def settled_scene(placements, *, third=False, shared_workcell=False):
+    editor = camera_editor(third=third, shared_workcell=shared_workcell)
     for x, y, turn in placements:
         editor.add()
         editor.move(x, y, turn)
@@ -57,9 +70,9 @@ def settled_scene(placements, *, third=False):
     return editor, extract(editor, require_connections=True).target
 
 
-def capture(editor):
+def capture(editor, *, names=CAMERAS):
     """Read fixed camera calibration and render RGB without exposing scene data."""
-    frames, _ = _capture(editor, labels=False)
+    frames, _ = _capture(editor, labels=False, names=names)
     return frames
 
 

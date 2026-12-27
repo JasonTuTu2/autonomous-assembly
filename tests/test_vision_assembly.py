@@ -53,7 +53,7 @@ def test_wrist_camera_moves_rigidly_with_gripper():
 
 def test_low_wrist_rgb_resolves_the_crossed_brick_interface():
     sim = concept_scene()
-    color_parts(SimpleNamespace(sim=sim, names=("part0", "part1")))
+    color_parts(SimpleNamespace(sim=sim, stock_names=("part0", "part1")))
     offsets = ([.00011, .00009, .000087], [-.00006, -.00003, -.0017])
     angles = ([0., -.094, -.44], [90., -.22, -1.74])
     for index, (offset, ypr) in enumerate(zip(offsets, angles, strict=True)):
@@ -79,7 +79,7 @@ def test_wrist_face_pair_resolves_both_axes_at_first_stud_height(yaw):
     names = ("part0", "part1")
     cameras = [gap_camera_spec(lens, name=name) for name, lens in SIDE_LENSES.items()]
     sim = Simulation(scene(names, cameras=cameras))
-    color_parts(SimpleNamespace(sim=sim, names=names))
+    color_parts(SimpleNamespace(sim=sim, stock_names=names))
     gap = .0016
     place_preview(sim, gap, yaw)
     held_pose = sim.data.joint("part1").qpos
