@@ -12,7 +12,8 @@ from scipy.spatial.transform import Rotation, Slerp
 
 from planning.structure import Brick
 from robotics.recovery import Fault, Issue
-from simulation.cameras import OVERHEAD_BACKUPS, sized_renderer
+from simulation.cameras import (FOUR_CAMERA_OVERVIEW, OVERHEAD_BACKUPS, camera_mount_ids, draw_camera_mounts,
+                                sized_renderer)
 from simulation.editor import command
 from simulation.replica_viewer import AUTO_OVERHEAD, FIXED_OVERHEAD, OverheadView, ViewerClosed, fitted_size
 from simulation.target import plate_frame
@@ -192,6 +193,7 @@ class LiveWorkcell:
     def attach(self, model, data, names, primary):
         self.close_renderers()
         self.model, self.data = model, data
+        self.camera_mounts = camera_mount_ids(model)
         self.renderer = sized_renderer(model, *WORKCELL_RESOLUTION)
         self.feed_renderer = sized_renderer(model, *PREVIEW_RESOLUTION)
         self.overhead = OverheadView(model, names) if any(name in OVERHEAD_BACKUPS for name in names) else None
@@ -346,6 +348,7 @@ class LiveWorkcell:
             self.data.qpos[:] = qpos
             mujoco.mj_fwdPosition(self.model, self.data)
         self.renderer.update_scene(self.data, camera=self.camera, scene_option=self.options)
+        draw_camera_mounts(self.renderer.scene, self.model, self.data, self.camera_mounts)
         rgb = self.renderer.render()
         self.last_workcell_image = rgb
         if self.transition_image is not None and self.transition_blend < 1.:
@@ -407,7 +410,9 @@ class EmbeddedReplica:
         animation = SupplyHandoff(self.trial, data)
         start_lookat = window.camera.lookat.copy()+animation.origin[:3, 3]
         start_camera = np.array([window.camera.distance, window.camera.azimuth, window.camera.elevation])
-        end_camera = np.array(WORKCELL_CAMERA)
+        lookat, overview = (FOUR_CAMERA_OVERVIEW if len(camera_mount_ids(model)) == 4
+                            else (WORKCELL_LOOKAT, WORKCELL_CAMERA))
+        end_camera = np.array(overview)
         end_camera[1] = start_camera[1]+(end_camera[1]-start_camera[1]+180.) % 360.-180.
         window.transition_image = (None if window.last_workcell_image is None
                                    else window.last_workcell_image.copy())
@@ -420,7 +425,7 @@ class EmbeddedReplica:
             u = ease(elapsed/ZOOM_TIME)
             window.transition_blend = ease(elapsed/.23)
             animation.apply(elapsed)
-            window.camera.lookat[:] = start_lookat+u*(WORKCELL_LOOKAT-start_lookat)
+            window.camera.lookat[:] = start_lookat+u*(lookat-start_lookat)
             window.camera.distance, window.camera.azimuth, window.camera.elevation = (
                 start_camera+u*(end_camera-start_camera))
             mujoco.mj_fwdPosition(model, data)

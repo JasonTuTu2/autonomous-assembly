@@ -4,7 +4,7 @@ from time import perf_counter
 import mujoco
 import numpy as np
 
-from perception.camera import Camera, Frame, FIXED_CAMERA_ROLES, HEIGHT, VERTICAL_FOV, WIDTH
+from perception.camera import Camera, Frame, FIXED_CAMERA_ROLES, HEIGHT, VERTICAL_FOV, WIDTH, WRIST_CAMERA_ROLE
 from perception.stream import FrameStream
 from simulation.brick import numbers
 from simulation.editor import Editor, make_model
@@ -17,6 +17,7 @@ CAMERAS = {
 WORKCELL_VIEWS = FIXED_CAMERA_ROLES
 THIRD_VIEW = WORKCELL_VIEWS[-1]
 WORKCELL_CAPTURE_RESOLUTION = (960, 720)
+FOUR_CAMERA_OVERVIEW = ((.19, 0., .105), (.67, 130., -50.))
 WORKCELL_AIM = (0., .076, .012)
 # The same mounts cover the plate and supply tray in both editor and replica.
 WORKCELL_CAMERAS = {
@@ -59,6 +60,29 @@ def overhead_backup_specs(origin):
     """Elevated views looking across the plate from opposite sides."""
     return [dict(camera_spec(name, origin+offset, origin+[0., 0., .016]), fovy="36")
             for name, offset in OVERHEAD_BACKUPS.items()]
+
+
+def camera_mount_ids(model):
+    roles = (*FIXED_CAMERA_ROLES, WRIST_CAMERA_ROLE)
+    return tuple(index for index in range(model.ncam) if model.camera(index).name in roles)
+
+
+def draw_camera_mounts(scene, model, data, camera_ids):
+    """Add camera housings to the overview scene, outside the physics model."""
+    for index in camera_ids:
+        if scene.maxgeom - scene.ngeom < 2:
+            break
+        lens = data.cam_xpos[index]
+        axes = data.cam_xmat[index].reshape(3, 3)
+        wrist = model.camera(index).name == WRIST_CAMERA_ROLE
+        scale = .65 if wrist else 1.
+        housing_color = (.99, .39, .22, 1.) if wrist else (.99, .70, .18, 1.)
+        for shape, size, position, color in (
+                (mujoco.mjtGeom.mjGEOM_BOX, (.010, .007, .004), lens + .004*scale*axes[:, 2], housing_color),
+                (mujoco.mjtGeom.mjGEOM_CYLINDER, (.004, .002, 0.), lens, (.085, .12, .16, 1.))):
+            mujoco.mjv_initGeom(scene.geoms[scene.ngeom], shape, np.asarray(size)*scale, position,
+                               axes.ravel(), np.asarray(color, dtype=np.float32))
+            scene.ngeom += 1
 
 
 def settled_scene(placements, *, third=False, shared_workcell=False):

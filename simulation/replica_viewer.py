@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import mujoco
 import numpy as np
 
-from simulation.cameras import OVERHEAD_BACKUPS
+from simulation.cameras import FOUR_CAMERA_OVERVIEW, OVERHEAD_BACKUPS, camera_mount_ids, draw_camera_mounts
 from simulation.target import plate_frame
 
 FEED_WIDTH, FEED_HEIGHT = 320, 240
@@ -87,11 +87,11 @@ def display(path, poses, label, names, primary, feeds, ready, stop, resume, rest
 
     model = mujoco.MjModel.from_binary_path(path)
     data = mujoco.MjData(model)
+    mounts = camera_mount_ids(model)
     camera = mujoco.MjvCamera()
-    camera.lookat[:] = [.19, -.01, .08]
-    camera.distance = .62
-    camera.azimuth = 105
-    camera.elevation = -36
+    lookat, overview = (FOUR_CAMERA_OVERVIEW if len(mounts) == 4 else ((.19, -.01, .08), (.62, 105., -36.)))
+    camera.lookat[:] = lookat
+    camera.distance, camera.azimuth, camera.elevation = overview
     options = mujoco.MjvOption()
     options.geomgroup[3] = 0
     smart_overhead = (OverheadView(model, names)
@@ -180,6 +180,7 @@ def display(path, poses, label, names, primary, feeds, ready, stop, resume, rest
             data.qpos[:] = poses[:]
             mujoco.mj_forward(model, data)
             renderer.update_scene(data, camera=camera, scene_option=options)
+            draw_camera_mounts(renderer.scene, model, data, mounts)
             set_image(workcell, renderer.render())
             status.configure(text=label.value.decode("utf-8", errors="replace"))
             requested = [choice.get() for choice, _ in panels]
