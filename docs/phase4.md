@@ -125,7 +125,7 @@ In Ubuntu WSL, use the ROCm Python environment established for this project:
 ```bash
 source ~/venvs/autonomous-assembly-ml/bin/activate
 pip install numpy==1.26.4 opencv-python==4.11.0.86 ultralytics==8.3.228
-cd /mnt/c/Documents/Projects/automonous-assembly/builds
+cd /mnt/c/Documents/Projects/autonomous-assembly/builds
 PYTHONPATH=.. python -u -m perception.train_segmentation vision-seg-data vision-seg-run
 ```
 

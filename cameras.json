@@ -1,0 +1,42 @@
+{
+  "overhead": {
+    "source": "dshow:Android Webcam",
+    "intrinsics": "pixel-preview-lens.json",
+    "plate_from_camera": [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1]
+    ]
+  },
+  "oblique": {
+    "source": "dshow:Camo",
+    "intrinsics": "iphone-preview-lens.json",
+    "plate_from_camera": [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1]
+    ]
+  },
+  "opposite": {
+    "source": "dshow:USB Camera",
+    "intrinsics": "webcam-preview-lens.json",
+    "plate_from_camera": [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1]
+    ]
+  },
+  "gripper-gap-camera": {
+    "source": "rtsp://192.168.12.24:8554/cam",
+    "intrinsics": "pi-preview-lens.json",
+    "tool_from_camera": [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1]
+    ]
+  }
+}

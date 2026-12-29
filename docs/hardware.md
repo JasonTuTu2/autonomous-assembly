@@ -45,6 +45,18 @@ checkerboard images from several angles, then capture the board in its
 known position in the workcell to calculate the mount transform.
 
 ```powershell
+.\.venv\Scripts\python.exe -m perception.camera_sources cameras.json --calibration-dir builds\workcell-calibration\fixed
+.\.venv\Scripts\python.exe -m perception.camera_sources cameras.json --calibration-dir builds\workcell-calibration\wrist --wrist-only
+```
+
+Run the fixed and wrist capture windows separately. Hold the chart still
+and press **C** to save the full-resolution raw PNGs for one pose. Take
+12–16 views from different angles, positions and distances. Keep the
+whole pattern in frame. Measure the printed square spacing and use only
+one square size per lens calibration. Capture the board's measured
+mounting position separately from the lens views.
+
+```powershell
 .\.venv\Scripts\python.exe -m perception.calibration --images chart01.png chart02.png chart03.png chart04.png chart05.png chart06.png chart07.png chart08.png --pattern 8 6 --square-mm 8 --output overhead-lens.json
 .\.venv\Scripts\python.exe -m perception.calibration --mount-image overhead-mounted.png --intrinsics overhead-lens.json --mount-from-board plate-from-board.json --pattern 8 6 --square-mm 8 --output plate-from-overhead.json
 ```
@@ -72,7 +84,10 @@ in place of `null`.
 ```
 
 `source` can be a webcam index, a phone stream URL supported by OpenCV,
-or a local video path. An optional `gripper-gap-camera` entry uses
+a local video path, or `dshow:Exact Windows Device Name` for a named
+Windows DirectShow camera. The exact name is shown by FFmpeg's
+`-list_devices true -f dshow -i dummy`; for the Pixel 6a Android Webcam,
+the name is `Android Webcam`. An optional `gripper-gap-camera` entry uses
 `tool_from_camera` in place of `plate_from_camera`.
 
 ```powershell

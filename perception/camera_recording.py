@@ -6,9 +6,9 @@ import numpy as np
 from perception.camera import Camera, Frame, validate_pair
 
 
-def save_capture(path, frames):
+def save_capture(path, frames, *, max_skew_s=.025):
     frames = tuple(frames)
-    validate_pair(frames)
+    validate_pair(frames, max_skew_s=max_skew_s)
     if len({view.rgb.shape for view in frames}) != 1:
         raise ValueError("Scan export needs all selected cameras at the same calibrated resolution")
     np.savez_compressed(

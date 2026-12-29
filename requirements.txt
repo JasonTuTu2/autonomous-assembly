@@ -1,5 +1,6 @@
 colorama==0.4.6
 glfw==2.11.1
+imageio-ffmpeg==0.8.2
 iniconfig==2.3.1
 mujoco==4.2.0
 mujoco-core==4.2.0

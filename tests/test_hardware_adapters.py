@@ -1,4 +1,6 @@
 import json
+from threading import Event
+from time import monotonic, sleep
 
 import cv2
 import numpy as np
@@ -7,7 +9,8 @@ import pytest
 from perception.calibration import mount_from_checkerboard
 from perception.camera import FIXED_CAMERA_ROLES, WRIST_CAMERA_ROLE, Camera, Frame
 from perception.camera_recording import CameraCheckpoints, load_capture, save_capture
-from perception.camera_sources import RecordedCameraInputs, load_inputs
+from perception.camera_sources import (LiveCameraInputs, RecordedCameraInputs, load_inputs,
+                                       save_calibration_frames)
 from robotics.assembly import Assembly
 from robotics.joint_io import JOINT_NAMES
 from robotics import so101
@@ -110,6 +113,63 @@ def test_calibrated_local_videos_export_fixed_frames_and_transform_the_wrist(tmp
     loaded = load_capture(path)
     assert tuple(view.camera.name for view in loaded) == FIXED_CAMERA_ROLES
     np.testing.assert_array_equal(loaded[0].rgb, frames[0].rgb)
+
+
+def test_live_preview_reads_healthy_camera_while_another_read_is_blocked():
+    blocked = Event()
+    unblock = Event()
+
+    class Input:
+        def __init__(self, name):
+            self.name = name
+
+        def open(self, *, probe):
+            assert not probe
+            return self
+
+        def decode(self, capture, *, raw):
+            camera = Camera(self.name, 8, 6, 10., np.zeros(3), np.eye(3))
+
+            def read(_stamp):
+                if self.name == "opposite":
+                    blocked.set()
+                    unblock.wait(5.)
+                sleep(.01)
+                return Frame(camera, np.zeros((6, 8, 3), dtype=np.uint8), monotonic())
+
+            return read
+
+        def release(self):
+            pass
+
+    with LiveCameraInputs((Input("opposite"), Input("overhead")), preview_window=True) as rig:
+        try:
+            assert blocked.wait(2.)
+            deadline = monotonic() + 3.
+            while True:
+                try:
+                    view, = rig.read(("overhead",))
+                    break
+                except ValueError:
+                    if monotonic() >= deadline:
+                        raise
+                    sleep(.01)
+            assert view.camera.name == "overhead"
+        finally:
+            unblock.set()
+
+
+def test_calibration_snapshots_preserve_raw_pixels_and_earlier_poses(tmp_path):
+    camera = Camera("overhead", 8, 6, 10., np.zeros(3), np.eye(3))
+    rgb = np.zeros((6, 8, 3), dtype=np.uint8)
+    rgb[4, 6] = [207, 93, 12]
+    first = save_calibration_frames(tmp_path, [Frame(camera, rgb, 1.)])
+    second = save_calibration_frames(tmp_path, [Frame(camera, 255-rgb, 2.)])
+    assert first.name == "pose-001"
+    assert second.name == "pose-002"
+    for directory, expected in ((first, rgb), (second, 255-rgb)):
+        bgr = cv2.imread(str(directory / "overhead.png"))
+        np.testing.assert_array_equal(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), expected)
 
 
 def test_checkpoint_trace_replays_frames_without_rendering(tmp_path):
